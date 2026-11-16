@@ -19,6 +19,7 @@ server, no database, no analytics and no cookies of its own.
   animation; fit page / fit width / zoom; light, sepia and dark themes; a ribbon
   scrubber; a drawer with the PDF's own table of contents and a page thumbnail grid.
 - **Progress**: last page (or place in the text) per book, kept in IndexedDB.
+- **Footer**: links to the Privacy Policy and Terms of Service (new tab) and a **Dev info** window with the developer's LinkedIn and GitHub links (plain links; nothing is contacted until one is clicked).
 
 ## Formats
 
@@ -223,6 +224,7 @@ src/
     books.js  progress.js  settings.js  db.js  dom.js  icons.js
   views/library.js          first screen, shelf, search, sort, continue reading, adding books
   views/addDialog.js        the Add books window (tiles, drop area)
+  views/devDialog.js        the Dev info window (the developer's LinkedIn and GitHub links, edit DEVELOPER at the top)
   views/storageMeter.js     the storage bar
   reader/
     index.js                picks the PDF reader or the book reader for a book

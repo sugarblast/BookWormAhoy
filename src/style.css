@@ -178,6 +178,7 @@ a:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
+  cursor: pointer; /* the "Dev info" button shares this look */
   min-height: 2rem; /* comfortable tap target on phones */
   border-radius: 0.25rem;
   text-decoration: underline;
@@ -313,6 +314,25 @@ a:focus-visible {
 }
 .sheet::backdrop {
   background: rgb(0 0 0 / 0.5);
+}
+/* "Dev info" window: a smaller sheet with one link card per profile */
+.sheet-narrow {
+  width: min(26rem, calc(100vw - 2rem));
+}
+.dev-card {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  min-height: 3.5rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--bg);
+  transition: border-color 0.15s, transform 0.15s;
+}
+.dev-card:hover {
+  border-color: var(--accent);
+  transform: translateY(-1px);
 }
 .dropzone {
   display: grid;
