@@ -7,8 +7,9 @@ it can be hosted as static files on Cloudflare Pages, GitHub Pages or any static
 server, no database, no analytics and no cookies of its own.
 
 - **Add books window**: tiles for This device, Google Drive and Dropbox, a drop
-  area, and a bar showing how much browser storage is left. Google Drive and
-  Dropbox tiles appear only when the site owner has set them up (below).
+  area, and a bar showing how much browser storage is left. The Dropbox tile
+  appears once the site owner has set it up (below). The Google Drive tile shows
+  **Coming soon** (disabled) until Drive is switched on with `VITE_GOOGLE_DRIVE=on`.
 - **Google Drive**: Google's own file picker; Bookworm can read only the files you pick,
   never the rest of your Drive. These books are not copied into the browser.
 - **Dropbox**: Dropbox's own file chooser; each chosen book is downloaded into this
@@ -25,14 +26,27 @@ server, no database, no analytics and no cookies of its own.
 | --- | --- |
 | PDF | Rendered by PDF.js: layouts, zoom, thumbnails, outline. |
 | EPUB 2 and 3 | Chapters, contents (nav or NCX), images, internal links and footnotes. |
-| MOBI / PRC | Classic Mobipocket (MOBI 6). Written to the public file spec and tested on files generated from it, **not on real Kindle files yet**. |
+| MOBI / PRC / PDB | Classic Mobipocket (MOBI 6), including the older HUFF/CDIC compression, and plain PalmDOC `.pdb` text. |
+| AZW3 / AZW (KF8) | Kindle's newer format, and the combined MOBI 6 + KF8 files Kindle stores as `.azw` or `.mobi`: contents from the book's own index, images, internal links. If the KF8 half of a combined file is damaged the MOBI 6 half is shown. |
 | FB2 and FBZ | FictionBook, with notes, poems, epigraphs and images. |
-| CBZ | Comics: one image per page, natural page order, fit to screen or scroll. |
-| TXT | Chapters found from headings; hard-wrapped lines are joined into paragraphs. |
+| CBZ / CBR / CB7 / CBT | Comics: one image per page, natural page order, fit to screen or scroll. Works for ZIP and TAR archives, including the many `.cbr` files that are really ZIP. |
+| TXT / TXTZ / TCR | Chapters found from headings; hard-wrapped lines are joined into paragraphs. |
+| HTML / HTMLZ | Web pages and Calibre's zipped pages. Chapters are cut at headings; pictures only when embedded in the file. |
+| Markdown | Headings, emphasis, lists, quotes, code, tables, links, task lists. |
+| RTF, DOCX, ODT | Headings (from styles), bold / italic / underline, lists, tables, links, footnotes and embedded pictures. Headers, footers, text boxes and comments are left out. |
 
-Recognised but not supported (Bookworm says why and suggests converting with the
-free Calibre app): **AZW3 / KF8**, **CBR** (RAR comics) and **DjVu**. Books with **DRM**
-are detected and refused; Bookworm does not try to remove copy protection.
+Detection looks inside the file, not at its name: a ZIP called `.cbr` opens as a comic,
+a PDF called `.epub` opens as a PDF, and a file of a kind Bookworm cannot read is refused
+when you add it, with the reason.
+
+**Not supported**, each with the reason Bookworm shows: **RAR** comics (real CBR) and
+**7-Zip** comics (CB7), because Bookworm has no RAR or 7-Zip decompressor; **DjVu**,
+**LIT**, **LRF**, **CHM**, eReader / Plucker / iSilo PDB, Rocket eBook, Shanda Bambook and
+Apple iBooks files, because no reader has been written for them; **Kindle KFX** (a closed
+format, almost always DRM-protected), **Kindle Topaz** and **AZW4** print replicas; and
+old binary **.doc** Word files. In most cases converting to EPUB or PDF with the free
+Calibre app (or 7-Zip for RAR) solves it. Books with **DRM** are detected and refused;
+Bookworm does not try to remove copy protection.
 
 How ebooks are shown: each chapter is cleaned (scripts, the book's own colours,
 fonts, positioning and anything that would load from the internet are removed) and
@@ -69,6 +83,13 @@ spelling (names are case-sensitive), that they are *Variables* and not *Secrets*
 
 ### Google Drive (about ten minutes)
 
+**Switch.** Even with the keys below in place, Drive stays "Coming soon" (a disabled tile, no contact with
+Google, no cloud icon, saved Drive books hidden but not deleted) until the build has `VITE_GOOGLE_DRIVE=on`.
+That keeps it off while the OAuth app is still in Testing, when only your listed test users can sign in and
+everyone else would hit "Access blocked". To launch Drive: finish Google's verification, add
+`VITE_GOOGLE_DRIVE` = `on` next to the other variables, redeploy, and delete the "coming soon" notices in
+`public/privacy.html` and `public/terms.html`.
+
 Visitors never see Google Cloud. The site owner creates **one** OAuth client ID
 and **one** API key and builds them into the site. Everyone else opens
 **Add books**, chooses **Google Drive**, signs in with Google's normal "Allow
@@ -97,7 +118,7 @@ access?" screen and picks files.
    start of the client ID is your project number, which the picker needs, so it
    is read from the client ID and is not a third setting.
 
-Locally: put both in `.env.local` as `VITE_GOOGLE_CLIENT_ID=...` and `VITE_GOOGLE_API_KEY=...`.
+Locally: put them in `.env.local` as `VITE_GOOGLE_DRIVE=on`, `VITE_GOOGLE_CLIENT_ID=...` and `VITE_GOOGLE_API_KEY=...`.
 
 ### Dropbox (optional, about five minutes)
 
@@ -138,9 +159,10 @@ listed (a comment shows where). Google's verification review usually expects a w
 2. In Cloudflare: **Workers & Pages > Create > Pages > Connect to Git**, pick the repository.
 3. Build settings: framework preset **None** (or Vite), build command `npm run build`,
    output directory `dist`. Add the build variable `NODE_VERSION` = `22`.
-4. **Settings > Variables and Secrets > Build**: add `VITE_GOOGLE_CLIENT_ID`, `VITE_GOOGLE_API_KEY` and,
-   optionally, `VITE_DROPBOX_APP_KEY` as plain-text variables (they are public identifiers). They are read
-   when the site is built, so retry the deployment after changing one.
+4. **Settings > Variables and Secrets > Build**: add plain-text variables (they are public identifiers, not
+   secrets). `VITE_DROPBOX_APP_KEY` turns Dropbox on. Google Drive needs `VITE_GOOGLE_DRIVE` = `on` plus
+   `VITE_GOOGLE_CLIENT_ID` and `VITE_GOOGLE_API_KEY`; leave `VITE_GOOGLE_DRIVE` out and Drive stays
+   "Coming soon". They are read when the site is built, so retry the deployment after changing one.
 5. Open the `*.pages.dev` address (or attach a custom domain under **Custom domains**) and add it to
    the Google and Dropbox settings above.
 6. Leave **Web Analytics** off for the project. The privacy policy says there is no analytics, and the
@@ -193,7 +215,8 @@ src/
     drive.js                Drive v3 calls (file metadata, media URL, account name)
     pdfdoc.js               PDF.js setup: open a book, covers, outline
     formats.js              which file types are supported, how to detect them
-    ebook/                  dependency-free readers for EPUB, MOBI, FB2/FBZ, CBZ and TXT
+    ebook/                  dependency-free readers for EPUB, MOBI/AZW3, FB2, comics, TXT, HTML,
+                            Markdown, RTF, DOCX and ODT (sniff.js looks inside a file to pick the reader)
                             (zip.js reads zip files with the browser's own inflate;
                             html.js cleans chapters; index.js is the entry point)
     covers.js               cover queue + IndexedDB cache
@@ -283,20 +306,28 @@ Tested in headless Chromium with PDF.js, using stand-ins for Google:
 - The first screen with and without keys: no setup text, no input fields, no demo covers,
   and the cloud icon and Drive tile only when the keys are present.
 - Ebooks (EPUB 2 and 3, FB2, FBZ, CBZ, TXT, MOBI) in headless Chromium: adding by file chooser,
-  drag and drop, Drive and Dropbox; covers on the shelf; refusal messages for AZW3, CBR, DjVu and
+  drag and drop, Drive and Dropbox; covers on the shelf; refusal messages for RAR comics, DjVu and
   plain zip files; DRM and damaged books explained; chapters, nested contents, internal
   links and footnotes, images, paging on desktop (two-page spread) and phone (one page), scroll
   layout, text size / typeface / spacing, themes, keys, slider, remembered place after
   reopening; scripts, inline handlers, the book's own styles and remote images being blocked
   (nothing was requested from a tracker host); a Drive ebook downloaded whole, never just for
   its cover.
+- AZW3 / KF8: files generated from the format description were also unpacked with the reference
+  tool KindleUnpack, and Bookworm's text, contents, links and images agree with it (45 of 45
+  comparisons per file); combined MOBI 6 + KF8 files; a damaged KF8 half falling back to the MOBI 6
+  half; DRM and damaged files refused; HUFF/CDIC compression checked against KindleUnpack's own output.
+- DOCX, ODT, RTF, HTML and Markdown written by pandoc and LibreOffice from one source: every
+  chapter, picture, list, table, link and footnote checked in the browser, plus the Markdown
+  converter diffed against a reference implementation; HTMLZ, TXTZ, TCR, CBT and mislabelled files.
 - The production CSP is applied during those tests.
 
 Not verified yet (could not be done in the build environment):
 
-- **MOBI on real files.** The test files were generated by my own writer from the
-  public spec, so a quirk in real Kindle-era files could still break one. KF8 (AZW3)
-  and HUFF/CDIC-compressed MOBI are refused with a message instead.
+- **MOBI and AZW3 on real files.** The test files were generated by my own writers from the
+  public format descriptions (and cross-checked with KindleUnpack), not taken from real Kindle
+  books, so a quirk in real files could still break one. The same goes for DOCX, ODT and RTF: they
+  were tested on files made by pandoc and LibreOffice, not on documents saved by Microsoft Word.
 - EPUBs from real publishers beyond my generated samples (unusual CSS, fixed-layout
   EPUBs, right-to-left text, vertical Japanese). They open as ordinary reflowable text.
 

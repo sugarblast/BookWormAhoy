@@ -17,8 +17,23 @@ const PRESENTATION_ATTRS = ['color', 'bgcolor', 'background', 'text', 'link', 'v
 const ABSOLUTE_UNITS = /\d(px|pt|pc|cm|mm|in|q)\b/i;
 const BODY_ONLY_DROP = /^(margin|padding|width|height|min-|max-|inset|top|left|right|bottom)/;
 
+const NEGATIVE = /(^|\s)-\s*[\d.]/;
+
+/** True when a margin declaration pushes content sideways off the page (a negative left or right margin). */
+function pushesSideways(property, value) {
+  if (property === 'margin-left' || property === 'margin-right' || property === 'margin-inline' || property === 'margin-inline-start' || property === 'margin-inline-end') {
+    return NEGATIVE.test(value);
+  }
+  if (property !== 'margin') return false;
+  const parts = value.trim().split(/\s+/);
+  // margin: all | vertical horizontal | top horizontal bottom | top right bottom left
+  const horizontal = parts.length === 1 ? parts : parts.length === 2 || parts.length === 3 ? [parts[1]] : [parts[1], parts[3]];
+  return horizontal.some((part) => NEGATIVE.test(part));
+}
+
 function shouldDropProperty(property, value) {
   const v = value.toLowerCase();
+  if (pushesSideways(property, v)) return true;
   if (v.includes('url(') || v.includes('expression(')) return true;
   if (
     property === 'color' ||
