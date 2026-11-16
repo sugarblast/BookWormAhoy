@@ -294,14 +294,16 @@ export function mountLibrary(root, { restoreScroll = 0 } = {}) {
       icon('external', 'size-3.5'),
       h('span', { class: 'sr-only' }, '(opens in a new tab)'),
     );
+  // "Dev info" is a button, not a link: it opens a small window on this page (no new tab, no navigation).
+  const devInfoButton = h('button', { class: 'legal-link', type: 'button', 'aria-haspopup': 'dialog', onclick: () => openDevDialog() }, 'Dev info');
   const footer = h(
     'footer',
     { class: 'mx-auto w-full max-w-[1400px] px-4 pb-10 sm:px-8' },
     h(
-      'nav',
-      { class: 'flex flex-wrap items-center gap-x-6 gap-y-1 border-t border-line pt-4 text-sm text-muted', 'aria-label': 'Legal' },
-      legalLink('privacy.html', 'Privacy Policy'),
-      legalLink('terms.html', 'Terms of Service'),
+      'div',
+      { class: 'flex flex-wrap items-center gap-x-6 gap-y-1 border-t border-line pt-4 text-sm text-muted' },
+      h('nav', { class: 'contents', 'aria-label': 'Legal' }, legalLink('privacy.html', 'Privacy Policy'), legalLink('terms.html', 'Terms of Service')),
+      devInfoButton,
     ),
   );
 
