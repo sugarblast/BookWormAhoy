@@ -12,6 +12,7 @@ import { assertRoom } from '../lib/storage.js';
 import { detectFormat, formatLabel, supportedList, whyNotSupported } from '../lib/formats.js';
 import { resolveFormat } from '../lib/ebook/sniff.js';
 import { openAddDialog } from './addDialog.js';
+import { openDevDialog } from './devDialog.js';
 import { createStorageMeter } from './storageMeter.js';
 import { bookCache, bookFromProgress, bookHref, driveBook, localBook } from '../lib/books.js';
 import { db } from '../lib/db.js';
@@ -302,7 +303,7 @@ export function mountLibrary(root, { restoreScroll = 0 } = {}) {
     h(
       'div',
       { class: 'flex flex-wrap items-center gap-x-6 gap-y-1 border-t border-line pt-4 text-sm text-muted' },
-      h('nav', { class: 'contents', 'aria-label': 'Legal' }, legalLink('privacy.html', 'Privacy Policy'), legalLink('terms.html', 'Terms of Service')),
+      h('nav', { class: 'flex flex-wrap items-center gap-x-6 gap-y-1', 'aria-label': 'Legal' }, legalLink('privacy.html', 'Privacy Policy'), legalLink('terms.html', 'Terms of Service')),
       devInfoButton,
     ),
   );
