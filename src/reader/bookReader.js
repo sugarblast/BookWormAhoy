@@ -559,12 +559,20 @@ export function mountReader(root, { source, fileId }) {
       event.preventDefault();
       fn();
     };
-    const scrolling = settings.get('bookFlow') === 'scroll';
     switch (event.key) {
+      // Like the PDF reader: the arrow keys turn a page in both layouts (in the scroll layout a
+      // "page" is one screenful, and reading carries on into the next section).
       case 'ArrowRight':
-        return act(() => (scrolling ? view.open(Math.min(state.ebook.sections.length - 1, view.index + 1), {}) : view.next()));
+        return act(() => view.next());
       case 'ArrowLeft':
-        return act(() => (scrolling ? view.open(Math.max(0, view.index - 1), {}) : view.previous()));
+        return act(() => view.previous());
+      case 'ArrowDown':
+        // The frame scrolls itself; at the very end of a section this carries on to the next one.
+        if (view.pullEdge(1)) event.preventDefault();
+        return;
+      case 'ArrowUp':
+        if (view.pullEdge(-1)) event.preventDefault();
+        return;
       case 'PageDown':
         return act(() => view.next());
       case 'PageUp':

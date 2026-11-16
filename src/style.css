@@ -121,6 +121,17 @@ body {
 .btn-primary:hover {
   filter: brightness(1.08);
 }
+/* Icon-only on phones, icon + label from the sm breakpoint up (the top-bar Add books button). */
+.btn-compact {
+  width: 2.5rem;
+  padding: 0;
+}
+@media (min-width: 640px) {
+  .btn-compact {
+    width: auto;
+    padding: 0 1rem;
+  }
+}
 .btn-quiet {
   border: 1px solid var(--line);
   color: var(--ink);
@@ -615,9 +626,6 @@ a:focus-visible {
 .book-stage[data-loading="true"] .book-frame {
   opacity: 0;
 }
-.reader[data-flow="scroll"] .edge-nav {
-  display: none;
-}
 .text-panel {
   width: min(21rem, calc(100vw - 1.5rem));
   padding: 0;
@@ -809,6 +817,10 @@ a:focus-visible {
 }
 .edge-nav-next {
   right: 0.75rem;
+}
+/* In the scroll layout the page frame has a vertical scrollbar at its right edge. */
+.reader[data-flow="scroll"] .edge-nav-next {
+  right: 1.5rem;
 }
 .edge-nav[disabled] {
   opacity: 0;
