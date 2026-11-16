@@ -129,53 +129,56 @@ export function createBookView({ host, book, onRelocate, onLink, onTap, onKey, o
 
   function forceCss(theme, geometry) {
     const { W, H, padV, padH, gap, contentW, contentH, colW, measure, minPad } = geometry;
+    // The layout of the page itself is set with !important: a book's own rules for its <body>
+    // (Calibre books, for instance, give it a class with fixed margins and no padding) must
+    // never move the column off-centre or break the page columns.
     const common = `
       html, body { background: ${theme.bg}; }
       img, svg, video { max-width: 100% !important; object-fit: contain; }
       a[data-bw] { cursor: pointer; }
-      .bw-nav { display: block; margin: 2.5em auto 1.2em; padding: 0.65em 1.3em; border: 1px solid ${theme.line}; border-radius: 0.5rem;
-        background: transparent; color: ${theme.link}; font: inherit; font-size: 0.9em; cursor: pointer; }
-      .bw-nav:hover { background: color-mix(in oklab, ${theme.fg} 7%, transparent); }
     `;
+    const blocks = book.fixed
+      ? ''
+      : `div, section, article, aside, header, footer, nav, main, p, blockquote, figure, pre, table, ul, ol, dl { max-width: 100%; box-sizing: border-box; }`;
     if (book.fixed) {
       return state.options.flow === 'paged'
         ? `${common}
-          html { height: ${H}px; overflow: hidden; }
-          body { width: ${W}px; height: ${H}px; display: flex; align-items: center; justify-content: center; }
-          img.bw-page { max-width: ${W - 16}px !important; max-height: ${H - 16}px !important; display: block; }
-          .bw-end, .bw-start { display: none; }`
+          html { height: ${H}px !important; overflow: hidden !important; }
+          body { width: ${W}px !important; height: ${H}px !important; margin: 0 !important; padding: 0 !important; display: flex; align-items: center; justify-content: center; }
+          img.bw-page { max-width: ${W - 16}px !important; max-height: ${H - 16}px !important; display: block; }`
         : `${common}
-          html { overflow-y: auto; overflow-x: hidden; }
-          body { max-width: ${Math.min(W, 1000)}px; margin: 0 auto; }
-          img.bw-page { width: 100%; height: auto; display: block; }
-          .bw-end, .bw-start { display: block; }`;
+          html { overflow-y: auto !important; overflow-x: hidden !important; }
+          body { max-width: ${Math.min(W, 1000)}px !important; margin: 0 auto !important; padding: 0 !important; }
+          img.bw-page { width: 100%; height: auto; display: block; margin: 0 auto; }`;
     }
     if (state.options.flow === 'paged') {
       return `${common}
-        html { height: ${H}px; overflow: hidden; }
-        body { box-sizing: content-box; width: ${contentW}px; height: ${contentH}px; padding: ${padV}px ${padH}px;
-          column-width: ${colW}px; column-gap: ${gap}px; column-fill: auto; orphans: 2; widows: 2; }
+        ${blocks}
+        html { height: ${H}px !important; overflow: hidden !important; }
+        body { box-sizing: content-box !important; width: ${contentW}px !important; height: ${contentH}px !important;
+          min-width: 0 !important; max-width: none !important; min-height: 0 !important; max-height: none !important;
+          margin: 0 !important; padding: ${padV}px ${padH}px !important; float: none !important; position: static !important;
+          column-width: ${colW}px !important; column-gap: ${gap}px !important; column-fill: auto !important; orphans: 2; widows: 2; }
         img, svg, video { max-height: ${contentH}px !important; }
-        img, figure, tr { break-inside: avoid; }
-        .bw-end, .bw-start { display: none; }`;
+        img, figure, tr { break-inside: avoid; }`;
     }
     return `${common}
-      html { overflow-y: auto; overflow-x: hidden; }
-      body { max-width: ${measure}px; margin: 0 auto; padding: ${padV}px ${minPad}px ${padV * 2}px; }
-      img, svg, video { height: auto; }
-      .bw-end, .bw-start { display: block; }`;
+      ${blocks}
+      html { overflow-y: auto !important; overflow-x: hidden !important; }
+      body { box-sizing: content-box !important; width: auto !important; min-width: 0 !important; max-width: ${measure}px !important;
+        margin-left: auto !important; margin-right: auto !important; margin-top: 0 !important; margin-bottom: 0 !important;
+        padding: ${padV}px ${minPad}px ${padV * 2}px !important; float: none !important; position: static !important; }
+      img, svg, video { height: auto; }`;
   }
 
   function documentHtml(chapter, theme, geometry) {
     const lang = escapeAttribute(chapter.lang || book.metadata.language || '');
     const dir = chapter.dir === 'rtl' ? 'rtl' : 'ltr';
-    const start = state.index > 0 ? '<div class="bw-start"><button class="bw-nav" type="button" data-bw-nav="prev">Previous section</button></div>' : '';
-    const end = state.index < book.sections.length - 1 ? '<div class="bw-end"><button class="bw-nav" type="button" data-bw-nav="next">Next section</button></div>' : '';
     return `<!doctype html><html lang="${lang}" dir="${dir}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <style id="bw-base">${baseCss(theme, geometry)}</style>
 <style id="bw-book">${chapter.css || ''}</style>
 <style id="bw-force">${forceCss(theme, geometry)}</style>
-</head><body id="${escapeAttribute(chapter.bodyId)}" class="${escapeAttribute(chapter.bodyClass)}">${start}${chapter.bodyHtml}${end}<!-- ${++state.stamp} --></body></html>`;
+</head><body id="${escapeAttribute(chapter.bodyId)}" class="${escapeAttribute(chapter.bodyClass)}">${chapter.bodyHtml}<!-- ${++state.stamp} --></body></html>`;
   }
 
   function writeStyles() {
@@ -372,7 +375,7 @@ export function createBookView({ host, book, onRelocate, onLink, onTap, onKey, o
     } else {
       const el = scroller();
       if (el.scrollTop + el.clientHeight < el.scrollHeight - 4) {
-        el.scrollBy({ top: Math.round(el.clientHeight * 0.9) });
+        el.scrollBy({ top: Math.round(el.clientHeight * 0.9), behavior: reducedMotion() ? 'auto' : 'smooth' });
         return true;
       }
     }
@@ -391,7 +394,7 @@ export function createBookView({ host, book, onRelocate, onLink, onTap, onKey, o
     } else {
       const el = scroller();
       if (el.scrollTop > 4) {
-        el.scrollBy({ top: -Math.round(el.clientHeight * 0.9) });
+        el.scrollBy({ top: -Math.round(el.clientHeight * 0.9), behavior: reducedMotion() ? 'auto' : 'smooth' });
         return true;
       }
     }
@@ -400,19 +403,36 @@ export function createBookView({ host, book, onRelocate, onLink, onTap, onKey, o
     return true;
   }
 
+  /**
+   * Scroll layout: reading continues into the neighbouring section when you keep going past
+   * its end (or start), the way pages follow each other in a PDF. Returns true when it moved.
+   */
+  let handoffAt = 0;
+  function pullEdge(direction) {
+    if (paged() || state.loading || !state.doc) return false;
+    const el = scroller();
+    const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 2;
+    const atTop = el.scrollTop <= 1;
+    if (performance.now() - handoffAt < 450) return true; // still settling from the last hand-off
+    if (direction > 0 && atBottom && state.index < book.sections.length - 1) {
+      handoffAt = performance.now();
+      open(state.index + 1, {}).catch(() => {});
+      return true;
+    }
+    if (direction < 0 && atTop && state.index > 0) {
+      handoffAt = performance.now();
+      open(state.index - 1, { end: true }).catch(() => {});
+      return true;
+    }
+    return false;
+  }
+
   /* ---------------------------------------------------------------- *
    * Events from inside the frame
    * ---------------------------------------------------------------- */
 
   function bind(doc) {
     doc.addEventListener('click', (event) => {
-      const nav = event.target.closest?.('[data-bw-nav]');
-      if (nav) {
-        event.preventDefault();
-        if (nav.dataset.bwNav === 'next') open(state.index + 1, {}).catch(() => {});
-        else open(state.index - 1, { end: true }).catch(() => {});
-        return;
-      }
       const link = event.target.closest?.('a[data-bw]');
       if (link) {
         event.preventDefault();
@@ -436,6 +456,28 @@ export function createBookView({ host, book, onRelocate, onLink, onTap, onKey, o
     doc.addEventListener('pointermove', (event) => event.pointerType === 'mouse' && onActivity?.(), { passive: true });
     doc.addEventListener('scroll', () => !paged() && requestAnimationFrame(emit), { passive: true });
 
+    // Scroll layout: a little extra wheel travel at the very end (or start) carries on to the next (or previous) section.
+    let pull = { direction: 0, total: 0, at: 0 };
+    doc.addEventListener(
+      'wheel',
+      (event) => {
+        if (paged() || event.ctrlKey || state.loading) return;
+        const el = scroller();
+        const direction = event.deltaY > 0 ? 1 : event.deltaY < 0 ? -1 : 0;
+        const atEdge = direction > 0 ? el.scrollTop + el.clientHeight >= el.scrollHeight - 2 : direction < 0 && el.scrollTop <= 1;
+        if (!direction || !atEdge) {
+          pull = { direction: 0, total: 0, at: 0 };
+          return;
+        }
+        const now = performance.now();
+        if (pull.direction !== direction || now - pull.at > 600) pull = { direction, total: 0, at: now };
+        pull.total += Math.abs(event.deltaY);
+        pull.at = now;
+        if (pull.total >= 140 && pullEdge(direction)) pull = { direction: 0, total: 0, at: 0 };
+      },
+      { passive: true },
+    );
+
     let wheelAt = 0;
     doc.addEventListener(
       'wheel',
@@ -454,15 +496,33 @@ export function createBookView({ host, book, onRelocate, onLink, onTap, onKey, o
 
     let touch = null;
     doc.addEventListener('touchstart', (event) => {
-      touch = event.touches.length === 1 ? { x: event.touches[0].clientX, y: event.touches[0].clientY, t: performance.now() } : null;
+      const el = scroller();
+      touch = event.touches.length === 1
+        ? {
+            x: event.touches[0].clientX,
+            y: event.touches[0].clientY,
+            t: performance.now(),
+            // Was the page already at its end / start when the finger went down?
+            atBottom: el.scrollTop + el.clientHeight >= el.scrollHeight - 2,
+            atTop: el.scrollTop <= 1,
+          }
+        : null;
     }, { passive: true });
     doc.addEventListener('touchend', (event) => {
-      if (!touch || !paged()) return;
+      if (!touch) return;
       const end = event.changedTouches[0];
       const dx = end.clientX - touch.x;
       const dy = end.clientY - touch.y;
       const quick = performance.now() - touch.t < 700;
+      const started = touch;
       touch = null;
+      if (!paged()) {
+        // Scroll layout: a firm pull past the end (or start) of the section moves on.
+        const firm = Math.abs(dy) > 70 && Math.abs(dx) < Math.abs(dy) && !doc.getSelection()?.toString();
+        if (firm && dy < 0 && started.atBottom) pullEdge(1);
+        else if (firm && dy > 0 && started.atTop) pullEdge(-1);
+        return;
+      }
       if (quick && Math.abs(dx) > 60 && Math.abs(dy) < 50) {
         if (dx < 0) next();
         else previous();
@@ -474,6 +534,7 @@ export function createBookView({ host, book, onRelocate, onLink, onTap, onKey, o
     open,
     next,
     previous,
+    pullEdge,
     relayout: () => relayout(),
     setOptions(partial) {
       // Read the position under the old layout (pages or scroll) before it changes.

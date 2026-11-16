@@ -15,7 +15,12 @@ async function inflate(bytes) {
     throw new BookError('This browser is too old to open this kind of book. Update it and try again.', 'unsupported');
   }
   const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
+  try {
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+  } catch {
+    // The browser reports damaged compressed data as a failed "fetch"; say what it really is.
+    throw new BookError('This file is damaged: some of its compressed contents cannot be read.');
+  }
 }
 
 export async function openZip(blob) {
@@ -67,7 +72,9 @@ export async function openZip(blob) {
     if (!entry) throw new BookError(`The book is missing a file it refers to (${name}).`);
     if (entry.encrypted) throw new BookError('This book is encrypted and cannot be opened.', 'drm');
     if (entry.size > MAX_ENTRY_BYTES) throw new BookError('A file inside this book is too large to open in the browser.', 'unsupported');
-    const header = new DataView(await blob.slice(entry.offset, entry.offset + 30).arrayBuffer());
+    const headerBytes = await blob.slice(entry.offset, entry.offset + 30).arrayBuffer();
+    const header = new DataView(headerBytes);
+    if (headerBytes.byteLength < 30 || header.getUint32(0, true) !== 0x04034b50) throw new BookError(`This file is damaged: ${name} cannot be found inside it.`);
     const dataStart = entry.offset + 30 + header.getUint16(26, true) + header.getUint16(28, true);
     const raw = new Uint8Array(await blob.slice(dataStart, dataStart + entry.compressed).arrayBuffer());
     if (entry.method === 0) return raw;

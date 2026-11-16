@@ -10,6 +10,7 @@ import { pickBooks, preloadPicker } from '../lib/picker.js';
 import { chooseFromDropbox, downloadFromDropbox, preloadDropbox } from '../lib/dropbox.js';
 import { assertRoom } from '../lib/storage.js';
 import { detectFormat, formatLabel, supportedList, whyNotSupported } from '../lib/formats.js';
+import { resolveFormat } from '../lib/ebook/sniff.js';
 import { openAddDialog } from './addDialog.js';
 import { createStorageMeter } from './storageMeter.js';
 import { bookCache, bookFromProgress, bookHref, driveBook, localBook } from '../lib/books.js';
@@ -252,7 +253,19 @@ export function mountLibrary(root, { restoreScroll = 0 } = {}) {
         ),
         sortSelect,
       ),
-      h('div', { class: 'order-2 ml-auto flex items-center gap-1 sm:order-3' }, themeButton, accountHost),
+      h(
+        'div',
+        { class: 'order-2 ml-auto flex items-center gap-1 sm:order-3 sm:gap-2' },
+        // Always in the top bar, whether the shelf is empty or full.
+        h(
+          'button',
+          { class: 'btn btn-primary btn-compact', type: 'button', 'aria-label': 'Add books', title: 'Add books', dataset: { action: 'add-books' }, onclick: () => openAdd() },
+          icon('plus', 'size-4'),
+          h('span', { class: 'hidden sm:inline' }, 'Add books'),
+        ),
+        themeButton,
+        accountHost,
+      ),
     ),
   );
 
@@ -339,8 +352,10 @@ export function mountLibrary(root, { restoreScroll = 0 } = {}) {
       db.get('meta', 'driveBooks').catch(() => null),
     ]);
     if (destroyed) return;
-    state.progress = progress;
-    state.drive = (saved?.files ?? []).map(driveBook);
+    // While Google Drive is switched off its books stay saved but out of sight; they return when it is on.
+    const driveOn = isDriveConfigured();
+    state.progress = driveOn ? progress : new Map([...progress].filter(([id]) => !id.startsWith('drive:')));
+    state.drive = driveOn ? (saved?.files ?? []).map(driveBook) : [];
     state.ready = true;
     render();
     db.delete('meta', 'driveList').catch(() => {}); // cache from the old "list the whole Drive" design
@@ -430,7 +445,7 @@ export function mountLibrary(root, { restoreScroll = 0 } = {}) {
 
   function openAdd() {
     openAddDialog({
-      sources: { drive: isDriveConfigured(), dropbox: isDropboxConfigured() },
+      sources: { drive: isDriveConfigured() ? true : 'soon', dropbox: isDropboxConfigured() },
       onFiles: (files) => addLocalFiles(files),
       onDrive: () => openFromDrive(),
       onDropbox: () => openFromDropbox(),
@@ -447,9 +462,17 @@ export function mountLibrary(root, { restoreScroll = 0 } = {}) {
   async function storeFiles(entries, origin) {
     let added = 0;
     for (const { name, size, blob } of entries) {
+      let format = detectFormat(name, blob.type) ?? 'pdf';
+      try {
+        // The name is only a hint: look inside, so a RAR called .cbz is refused now and a ZIP called .cbr is read as a ZIP.
+        format = await resolveFormat(blob, format, name);
+      } catch (error) {
+        toast(`${name}: ${error.message}`, { kind: 'error', timeout: 9000 });
+        continue;
+      }
       try {
         await assertRoom(size, name);
-        await db.put('files', { id: crypto.randomUUID(), name, size, blob, format: detectFormat(name, blob.type) ?? 'pdf', addedAt: Date.now(), origin });
+        await db.put('files', { id: crypto.randomUUID(), name, size, blob, format, addedAt: Date.now(), origin });
         added++;
       } catch (error) {
         toast(error?.name === 'StorageFullError' ? error.message : `Could not store ${name}. Your browser may be out of space.`, { kind: 'error', timeout: 9000 });
@@ -704,11 +727,6 @@ export function mountLibrary(root, { restoreScroll = 0 } = {}) {
     }
 
     const books = visibleBooks();
-    const actions = h(
-      'div',
-      { class: 'flex items-center gap-2' },
-      h('button', { class: 'btn btn-primary', type: 'button', onclick: () => openAdd() }, icon('plus', 'size-4'), 'Add books'),
-    );
     const count = books.length === 1 ? '1 book' : `${books.length} books`;
 
     let body;
@@ -720,7 +738,7 @@ export function mountLibrary(root, { restoreScroll = 0 } = {}) {
       body = h('div', { class: 'shelf' }, books.map((book) => bookItem(book)));
     }
 
-    sections.push(h('section', { 'aria-label': 'Library' }, heading('Library', { count, actions }), body));
+    sections.push(h('section', { 'aria-label': 'Library' }, heading('Library', { count }), body));
     sections.push(h('section', { class: 'mt-16 max-w-xl', 'aria-label': 'Storage' }, meter.el));
     contentSlot.replaceChildren(...sections);
     refreshMeter();
