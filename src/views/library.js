@@ -13,6 +13,8 @@ import { detectFormat, formatLabel, supportedList, whyNotSupported } from '../li
 import { resolveFormat } from '../lib/ebook/sniff.js';
 import { openAddDialog } from './addDialog.js';
 import { openDevDialog } from './devDialog.js';
+import { openDonateDialog } from './donateDialog.js';
+import { createFileTypes } from './fileTypes.js';
 import { createStorageMeter } from './storageMeter.js';
 import { bookCache, bookFromProgress, bookHref, driveBook, localBook } from '../lib/books.js';
 import { db } from '../lib/db.js';
@@ -296,8 +298,9 @@ export function mountLibrary(root, { restoreScroll = 0 } = {}) {
       icon('external', 'size-3.5'),
       h('span', { class: 'sr-only' }, '(opens in a new tab)'),
     );
-  // "Dev info" is a button, not a link: it opens a small window on this page (no new tab, no navigation).
+  // "Dev info" and "Donations" are buttons, not links: it opens a small window on this page (no new tab, no navigation).
   const devInfoButton = h('button', { class: 'legal-link', type: 'button', 'aria-haspopup': 'dialog', onclick: () => openDevDialog() }, 'Dev info');
+  const donationsButton = h('button', { class: 'legal-link', type: 'button', 'aria-haspopup': 'dialog', onclick: () => openDonateDialog() }, 'Donations');
   const footer = h(
     'footer',
     { class: 'mx-auto w-full max-w-[1400px] px-4 pb-10 sm:px-8' },
@@ -306,6 +309,7 @@ export function mountLibrary(root, { restoreScroll = 0 } = {}) {
       { class: 'flex flex-wrap items-center gap-x-6 gap-y-1 border-t border-line pt-4 text-sm text-muted' },
       h('nav', { class: 'flex flex-wrap items-center gap-x-6 gap-y-1', 'aria-label': 'Legal' }, legalLink('privacy.html', 'Privacy Policy'), legalLink('terms.html', 'Terms of Service')),
       devInfoButton,
+      donationsButton,
     ),
   );
 
@@ -748,7 +752,8 @@ export function mountLibrary(root, { restoreScroll = 0 } = {}) {
     }
 
     sections.push(h('section', { 'aria-label': 'Library' }, heading('Library', { count }), body));
-    sections.push(h('section', { class: 'mt-16 max-w-xl', 'aria-label': 'Storage' }, meter.el));
+    sections.push(h('section', { class: 'mt-16 min-h-24 max-w-xl', 'aria-label': 'Storage' }, meter.el));
+    sections.push(h('section', { class: 'mt-6 max-w-xl', 'aria-label': 'Supported file types' }, createFileTypes()));
     contentSlot.replaceChildren(...sections);
     refreshMeter();
   }
