@@ -16,8 +16,11 @@ import { bookCache, localBook } from '../lib/books.js';
 import { db } from '../lib/db.js';
 import { getProgress, saveProgress } from '../lib/progress.js';
 import { PasswordResponses, chapterFor, describeOpenError, loadOutline, loadViewerLib, openBook } from '../lib/pdfdoc.js';
+import { createMemoStore } from '../lib/memos.js';
 import { createOutlineView } from './outline.js';
 import { createThumbnails } from './thumbnails.js';
+import { createBubble, createEditor, createMemoPanel } from './memoUi.js';
+import { createPdfMemos } from './pdfMemos.js';
 
 const LAYOUTS = [
   ['single', 'Page', 'page'],
@@ -53,6 +56,7 @@ export function mountReader(root, { source, fileId }) {
   let linkService = null;
   let outlineView = null;
   let thumbs = null;
+  let pdfMemos = null;
   let numPages = 0;
   let zoomMode = settings.get('zoom'); // a preset name, or a numeric string for a session-only zoom
   let hoveringChrome = false;
@@ -72,8 +76,14 @@ export function mountReader(root, { source, fileId }) {
   const backLink = h('a', { class: 'icon-btn', href: '#/', 'aria-label': 'Back to library', title: 'Back to library' }, icon('arrowLeft'));
   const contentsButton = h(
     'button',
-    { class: 'icon-btn', type: 'button', 'aria-label': 'Contents and pages', title: 'Contents and pages (T)', 'aria-pressed': 'false', onclick: () => setSidebar(drawer.hidden) },
+    { class: 'icon-btn', type: 'button', 'aria-label': 'Contents and pages', title: 'Contents and pages (T)', 'aria-pressed': 'false', onclick: () => setSidebar(drawer.hidden, 'contents') },
     icon('list'),
+  );
+  const memosButton = h(
+    'button',
+    { class: 'icon-btn relative hidden sm:inline-grid', type: 'button', 'aria-label': 'Memos', title: 'Memos (M)', 'aria-pressed': 'false', onclick: () => toggleMemos() },
+    icon('memo'),
+    h('span', { class: 'memo-count', hidden: true }),
   );
   const titleEl = h('h1', { class: 'min-w-0 flex-1 truncate px-1 font-display text-base font-semibold sm:text-lg' }, 'Opening book');
 
@@ -122,6 +132,7 @@ export function mountReader(root, { source, fileId }) {
     titleEl,
     layoutSeg,
     zoomGroup,
+    memosButton,
     themeButton,
     h('div', { class: 'hidden sm:block' }, fullscreenButton),
   );
@@ -160,19 +171,23 @@ export function mountReader(root, { source, fileId }) {
   // Drawer: Contents / Pages
   const tabContents = h('button', { type: 'button', 'aria-pressed': 'true', onclick: () => showTab('contents') }, 'Contents');
   const tabPages = h('button', { type: 'button', 'aria-pressed': 'false', onclick: () => showTab('pages') }, 'Pages');
+  const tabMemoCount = h('span', { class: 'tab-count', hidden: true });
+  const tabMemos = h('button', { type: 'button', 'aria-pressed': 'false', onclick: () => showTab('memos') }, 'Memos', tabMemoCount);
   const contentsPanel = h('div', { class: 'min-h-0 flex-1 overflow-y-auto' });
   const pagesPanel = h('div', { class: 'min-h-0 flex-1 overflow-y-auto', hidden: true });
+  const memosPanel = h('div', { class: 'min-h-0 flex-1 overflow-y-auto', hidden: true });
   const drawer = h(
     'aside',
-    { class: 'drawer', 'aria-label': 'Contents and pages', hidden: true },
+    { class: 'drawer', 'aria-label': 'Contents, pages and memos', hidden: true },
     h(
       'div',
       { class: 'flex items-center justify-between gap-2 border-b border-line p-3' },
-      h('div', { class: 'seg', role: 'group', 'aria-label': 'Sidebar section' }, tabContents, tabPages),
+      h('div', { class: 'seg', role: 'group', 'aria-label': 'Sidebar section' }, tabContents, tabPages, tabMemos),
       h('div', { class: 'md:hidden' }, h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Close sidebar', onclick: () => setSidebar(false) }, icon('x'))),
     ),
     contentsPanel,
     pagesPanel,
+    memosPanel,
   );
   const backdrop = h('div', { class: 'drawer-backdrop', hidden: true, onclick: () => setSidebar(false) });
 
@@ -187,6 +202,29 @@ export function mountReader(root, { source, fileId }) {
   renderThemeButton();
   renderFullscreenButton();
   syncLayoutButtons();
+
+  // Memos. The bubble and the editor live inside the reader so that they stay visible in full screen.
+  const memoStore = createMemoStore(bookId);
+  const bubble = createBubble(ui);
+  const editor = createEditor(ui);
+  const memoPanel = createMemoPanel({
+    host: memosPanel,
+    describe: describeMemo,
+    onGo: (memo) => goToMemo(memo),
+    onDelete: (memo) => memoStore.remove(memo.id).catch(() => toast('Bookworm could not delete that memo.', { kind: 'error' })),
+  });
+  memoStore.onChange((items) => {
+    memoPanel.render(items);
+    const count = items.length;
+    for (const badge of [tabMemoCount, memosButton.querySelector('.memo-count')]) {
+      badge.textContent = count > 99 ? '99+' : String(count);
+      badge.hidden = !count;
+    }
+    memosButton.setAttribute('aria-label', count ? `Memos (${count})` : 'Memos');
+    if (editor.openId && !editor.isNew && !memoStore.get(editor.openId)) editor.close();
+    pdfMemos?.redraw();
+  });
+  memoPanel.render([]);
 
   /* ================================================================ *
    * Overlay (loading and errors)
@@ -326,6 +364,12 @@ export function mountReader(root, { source, fileId }) {
     eventBus.on('pagechanging', onPageChanging);
     eventBus.on('scalechanging', onScaleChanging);
     eventBus.on('pagerendered', onPageRendered);
+    eventBus.on('pagerendered', ({ pageNumber }) => pdfMemos?.drawPage(pageNumber));
+    eventBus.on('updateviewarea', () => pdfMemos?.refreshSoon());
+
+    await memoStore.load();
+    if (destroyed) return;
+    pdfMemos = createPdfMemos({ container, viewerEl, getPageDiv: (page) => viewer?.getPageView(page - 1)?.div, store: memoStore, editor, bubble, notify: (message) => toast(message) });
 
     numPages = state.pdf.numPages;
     scrub.max = String(numPages);
@@ -339,6 +383,7 @@ export function mountReader(root, { source, fileId }) {
   }
 
   function onPagesInit() {
+    pdfMemos?.redraw();
     applyZoom();
     const saved = state.saved;
     if (saved && saved.page > 1 && saved.page <= numPages) viewer.currentPageNumber = saved.page;
@@ -357,6 +402,7 @@ export function mountReader(root, { source, fileId }) {
 
   function onPageChanging({ pageNumber, previous }) {
     updatePageUi(pageNumber);
+    pdfMemos?.refreshSoon(); // PDF.js swaps the page in just after this event
     if (!state.ready) return;
     queueSave();
     if (isPageMode() && state.flipAllowed && previous && previous !== pageNumber) flip(pageNumber > previous ? 1 : -1);
@@ -364,6 +410,7 @@ export function mountReader(root, { source, fileId }) {
 
   function onScaleChanging({ scale }) {
     zoomLabel.textContent = `${Math.round(scale * 100)}%`;
+    pdfMemos?.refreshSoon();
   }
 
   /* ================================================================ *
@@ -543,9 +590,13 @@ export function mountReader(root, { source, fileId }) {
     settings.set('sidebarTab', tab);
     tabContents.setAttribute('aria-pressed', String(tab === 'contents'));
     tabPages.setAttribute('aria-pressed', String(tab === 'pages'));
+    tabMemos.setAttribute('aria-pressed', String(tab === 'memos'));
+    memosButton.setAttribute('aria-pressed', String(!drawer.hidden && tab === 'memos'));
     contentsPanel.hidden = tab !== 'contents';
     pagesPanel.hidden = tab !== 'pages';
-    requestAnimationFrame(() => (tab === 'contents' ? outlineView?.revealActive() : thumbs?.revealCurrent()));
+    memosPanel.hidden = tab !== 'memos';
+    if (tab === 'contents') requestAnimationFrame(() => outlineView?.revealActive());
+    else if (tab === 'pages') requestAnimationFrame(() => thumbs?.revealCurrent());
   }
 
   function setSidebar(open, tab) {
@@ -554,6 +605,31 @@ export function mountReader(root, { source, fileId }) {
     contentsButton.setAttribute('aria-pressed', String(open));
     if (isDesktop()) settings.set('sidebar', open);
     if (open) showTab(tab ?? settings.get('sidebarTab'));
+    else memosButton.setAttribute('aria-pressed', 'false');
+    pdfMemos?.refresh(); // the page area changed size
+  }
+
+  /** The memo button and the M key: open the list of memos, or close the drawer if that list is showing. */
+  function toggleMemos() {
+    if (!drawer.hidden && !memosPanel.hidden) setSidebar(false);
+    else setSidebar(true, 'memos');
+  }
+
+  function describeMemo(memo) {
+    const chapter = chapterFor(state.outline.flat, memo.page);
+    return chapter?.title ? `Page ${memo.page} · ${chapter.title}` : `Page ${memo.page}`;
+  }
+
+  /** From the list: turn to the memo's page, light up the passage and open the memo. */
+  async function goToMemo(memo) {
+    if (!viewer || !pdfMemos) return;
+    if (!isDesktop()) setSidebar(false);
+    editor.requestClose();
+    if (viewer.currentPageNumber !== memo.page) viewer.currentPageNumber = memo.page;
+    await pdfMemos.whenDrawn(memo.page);
+    if (destroyed) return;
+    pdfMemos.reveal(memo.id);
+    if (isDesktop()) container.focus({ preventScroll: true });
   }
 
   if (isDesktop() && settings.get('sidebar')) setSidebar(true);
@@ -624,7 +700,8 @@ export function mountReader(root, { source, fileId }) {
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(event.target?.tagName ?? '') && event.key !== 'Escape') return;
     showChrome();
     if (event.key === 'Escape') {
-      if (!drawer.hidden && !isDesktop()) setSidebar(false);
+      if (editor.isOpen) editor.requestClose();
+      else if (!drawer.hidden && !isDesktop()) setSidebar(false);
       return;
     }
     if (!viewer || !state.ready) return;
@@ -662,7 +739,11 @@ export function mountReader(root, { source, fileId }) {
         return act(() => setZoomPreset(paged ? 'page-fit' : 'page-width'));
       case 't':
       case 'T':
-        return act(() => setSidebar(drawer.hidden));
+        return act(() => setSidebar(drawer.hidden, 'contents'));
+      case 'm':
+      case 'M':
+        // With text selected this adds a memo to it; otherwise it opens the list of memos.
+        return act(() => pdfMemos?.addFromSelection() || toggleMemos());
       case 'f':
       case 'F':
         return act(toggleFullscreen);
@@ -707,6 +788,9 @@ export function mountReader(root, { source, fileId }) {
     document.removeEventListener('visibilitychange', onVisibility);
     window.removeEventListener('pagehide', saveNow);
     thumbs?.destroy();
+    pdfMemos?.destroy();
+    editor.destroy();
+    bubble.el.remove();
     try {
       viewer?.cleanup();
     } catch {

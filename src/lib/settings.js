@@ -8,7 +8,7 @@ const DEFAULTS = {
   zoom: 'smart', // 'smart' | 'page-fit' | 'page-width' | 'page-actual'
   sort: 'recent', // 'recent' | 'title' | 'modified' | 'size'
   sidebar: false,
-  sidebarTab: 'contents', // 'contents' | 'pages'
+  sidebarTab: 'contents', // 'contents' | 'pages' | 'memos'
   bookFlow: 'paged', // 'paged' | 'scroll' (EPUB and other books)
   bookSize: 100, // text size in percent
   bookFamily: 'serif', // 'serif' | 'sans'

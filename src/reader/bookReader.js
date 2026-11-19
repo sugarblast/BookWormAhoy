@@ -14,8 +14,11 @@ import { db } from '../lib/db.js';
 import { getProgress, saveProgress } from '../lib/progress.js';
 import { openEbook, resolveLink } from '../lib/ebook/index.js';
 import { toCoverBlob } from '../lib/ebook/util.js';
+import { createMemoStore } from '../lib/memos.js';
 import { createOutlineView } from './outline.js';
 import { createBookView } from './bookView.js';
+import { createBubble, createEditor, createMemoPanel } from './memoUi.js';
+import { createBookMemos } from './bookMemos.js';
 
 const THEME_ICONS = { light: 'sun', sepia: 'tone', dark: 'moon' };
 const FLOWS = [
@@ -60,6 +63,8 @@ export function mountReader(root, { source, fileId }) {
   let destroyed = false;
   let view = null;
   let outlineView = null;
+  let bookMemos = null;
+  let memosEnabled = false;
   let hoveringChrome = false;
   let chromeTimer = 0;
   let loadingText = null;
@@ -76,8 +81,14 @@ export function mountReader(root, { source, fileId }) {
   const backLink = h('a', { class: 'icon-btn', href: '#/', 'aria-label': 'Back to library', title: 'Back to library' }, icon('arrowLeft'));
   const contentsButton = h(
     'button',
-    { class: 'icon-btn', type: 'button', 'aria-label': 'Contents', title: 'Contents (T)', 'aria-pressed': 'false', onclick: () => setSidebar(drawer.hidden) },
+    { class: 'icon-btn', type: 'button', 'aria-label': 'Contents', title: 'Contents (T)', 'aria-pressed': 'false', onclick: () => setSidebar(drawer.hidden, 'contents') },
     icon('list'),
+  );
+  const memosButton = h(
+    'button',
+    { class: 'icon-btn relative hidden', type: 'button', 'aria-label': 'Memos', title: 'Memos (M)', 'aria-pressed': 'false', onclick: () => toggleMemos() },
+    icon('memo'),
+    h('span', { class: 'memo-count', hidden: true }),
   );
   const titleEl = h('h1', { class: 'min-w-0 flex-1 truncate px-1 font-display text-base font-semibold sm:text-lg' }, 'Opening book');
 
@@ -137,12 +148,13 @@ export function mountReader(root, { source, fileId }) {
     contentsButton,
     titleEl,
     flowSeg,
+    memosButton,
     textHost,
     themeButton,
     h('div', { class: 'hidden sm:block' }, fullscreenButton),
   );
 
-  const chapterButton = h('button', { type: 'button', class: 'hidden max-w-[34%] truncate text-left font-display text-sm text-muted hover:text-ink sm:block', title: 'Open contents', onclick: () => setSidebar(true) });
+  const chapterButton = h('button', { type: 'button', class: 'hidden max-w-[34%] truncate text-left font-display text-sm text-muted hover:text-ink sm:block', title: 'Open contents', onclick: () => setSidebar(true, 'contents') });
   const scrub = h('input', { type: 'range', class: 'scrub', min: '0', max: '1000', value: '0', step: '1', 'aria-label': 'Position in the book', oninput: () => jumpToProgress(Number(scrub.value) / 1000, { debounced: true }) });
   const progressText = h('span', { class: 'min-w-[3.5rem] whitespace-nowrap text-right text-sm tabular-nums text-muted' }, '0%');
   const bottombar = h('div', { class: 'chrome chrome-bottom', ...chromeHover }, chapterButton, scrub, progressText);
@@ -153,17 +165,22 @@ export function mountReader(root, { source, fileId }) {
   const stage = h('div', { class: 'book-stage', id: 'bookStage', 'data-loading': 'true' });
   const overlay = h('div', { class: 'overlay' });
 
+  const tabContents = h('button', { type: 'button', 'aria-pressed': 'true', onclick: () => showTab('contents') }, 'Contents');
+  const tabMemoCount = h('span', { class: 'tab-count', hidden: true });
+  const tabMemos = h('button', { type: 'button', 'aria-pressed': 'false', hidden: true, onclick: () => showTab('memos') }, 'Memos', tabMemoCount);
   const contentsPanel = h('div', { class: 'min-h-0 flex-1 overflow-y-auto' });
+  const memosPanel = h('div', { class: 'min-h-0 flex-1 overflow-y-auto', hidden: true });
   const drawer = h(
     'aside',
-    { class: 'drawer', 'aria-label': 'Contents', hidden: true },
+    { class: 'drawer', 'aria-label': 'Contents and memos', hidden: true },
     h(
       'div',
       { class: 'flex items-center justify-between gap-2 border-b border-line p-3' },
-      h('h2', { class: 'px-1 font-display text-lg font-semibold' }, 'Contents'),
-      h('div', { class: 'md:hidden' }, h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Close contents', onclick: () => setSidebar(false) }, icon('x'))),
+      h('div', { class: 'seg', role: 'group', 'aria-label': 'Sidebar section' }, tabContents, tabMemos),
+      h('div', { class: 'md:hidden' }, h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Close sidebar', onclick: () => setSidebar(false) }, icon('x'))),
     ),
     contentsPanel,
+    memosPanel,
   );
   const backdrop = h('div', { class: 'drawer-backdrop', hidden: true, onclick: () => setSidebar(false) });
 
@@ -178,6 +195,29 @@ export function mountReader(root, { source, fileId }) {
   renderThemeButton();
   renderFullscreenButton();
   syncOptionButtons();
+
+  // Memos. The bubble and the editor live inside the reader so that they stay visible in full screen.
+  const memoStore = createMemoStore(bookId);
+  const bubble = createBubble(ui);
+  const editor = createEditor(ui);
+  const memoPanel = createMemoPanel({
+    host: memosPanel,
+    describe: describeMemo,
+    onGo: (memo) => goToMemo(memo),
+    onDelete: (memo) => memoStore.remove(memo.id).catch(() => toast('Bookworm could not delete that memo.', { kind: 'error' })),
+  });
+  memoStore.onChange((items) => {
+    memoPanel.render(items);
+    const count = items.length;
+    for (const badge of [tabMemoCount, memosButton.querySelector('.memo-count')]) {
+      badge.textContent = count > 99 ? '99+' : String(count);
+      badge.hidden = !count;
+    }
+    memosButton.setAttribute('aria-label', count ? `Memos (${count})` : 'Memos');
+    if (editor.openId && !editor.isNew && !memoStore.get(editor.openId)) editor.close();
+    bookMemos?.sync();
+  });
+  memoPanel.render([]);
 
   /* ================================================================ *
    * Overlay (loading and errors)
@@ -294,6 +334,16 @@ export function mountReader(root, { source, fileId }) {
     state.outline = ebook.outline;
     renderContents();
 
+    // Comics and other fixed pages have no text to select, so they get no memos.
+    memosEnabled = !ebook.fixed;
+    if (memosEnabled) {
+      memosButton.classList.add('sm:inline-grid'); // on a phone the drawer's Memos tab is the way in; the top bar has no room
+      tabMemos.hidden = false;
+      await memoStore.load();
+      if (destroyed) return;
+      bookMemos = createBookMemos({ stage, store: memoStore, editor, bubble, notify: (message) => toast(message) });
+    }
+
     view = createBookView({
       host: stage,
       book: ebook,
@@ -302,6 +352,7 @@ export function mountReader(root, { source, fileId }) {
       onTap: handleTap,
       onKey: onKeydown,
       onActivity: showChrome,
+      onChapter: (doc, index) => bookMemos?.attach(doc, index),
     });
     view.setOptions(readOptions());
 
@@ -366,6 +417,7 @@ export function mountReader(root, { source, fileId }) {
     const chapter = chapterFor(info.index);
     chapterButton.textContent = chapter?.title ?? '';
     outlineView?.setActive(chapter);
+    bookMemos?.refresh();
     if (state.ready) queueSave();
   }
 
@@ -428,12 +480,55 @@ export function mountReader(root, { source, fileId }) {
     view?.focus();
   }
 
-  function setSidebar(open) {
+  function showTab(tab) {
+    if (tab === 'memos' && !memosEnabled) tab = 'contents';
+    settings.set('sidebarTab', tab);
+    tabContents.setAttribute('aria-pressed', String(tab === 'contents'));
+    tabMemos.setAttribute('aria-pressed', String(tab === 'memos'));
+    memosButton.setAttribute('aria-pressed', String(!drawer.hidden && tab === 'memos'));
+    contentsPanel.hidden = tab !== 'contents';
+    memosPanel.hidden = tab !== 'memos';
+    if (tab === 'contents') requestAnimationFrame(() => outlineView?.revealActive());
+  }
+
+  function setSidebar(open, tab) {
     drawer.hidden = !open;
     backdrop.hidden = !open || isDesktop();
     contentsButton.setAttribute('aria-pressed', String(open));
-    if (open) requestAnimationFrame(() => outlineView?.revealActive());
-    else view?.focus();
+    if (open) showTab(tab ?? (settings.get('sidebarTab') === 'memos' ? 'memos' : 'contents'));
+    else {
+      memosButton.setAttribute('aria-pressed', 'false');
+      view?.focus();
+    }
+  }
+
+  /** The memo button and the M key: open the list of memos, or close the drawer if that list is showing. */
+  function toggleMemos() {
+    if (!memosEnabled) return;
+    if (!drawer.hidden && !memosPanel.hidden) setSidebar(false);
+    else setSidebar(true, 'memos');
+  }
+
+  function describeMemo(memo) {
+    const chapter = chapterFor(memo.index);
+    const percent = Math.round(overall(memo.index, memo.frac ?? 0, false) * 100);
+    return `${chapter?.title || `Section ${memo.index + 1}`} · ${percent}%`;
+  }
+
+  /** From the list: turn to the memo's page, light up the passage and open the memo. */
+  async function goToMemo(memo) {
+    if (!view || !bookMemos) return;
+    if (!isDesktop()) setSidebar(false);
+    editor.requestClose();
+    try {
+      if (memo.index === view.index) view.scrollToMemo(memo.id, memo.frac ?? 0);
+      else if ((await view.open(memo.index, { memo: memo.id, fraction: memo.frac ?? 0 })) === false) return;
+    } catch (error) {
+      showError(describeError(error));
+      return;
+    }
+    bookMemos.reveal(memo.id);
+    if (isDesktop()) view.focus();
   }
 
   /* ================================================================ *
@@ -512,6 +607,7 @@ export function mountReader(root, { source, fileId }) {
   });
 
   function handleTap(zone) {
+    if (bookMemos?.consumeTap()) return; // that click only dismissed a memo or the Add memo button
     if (panelOpen) {
       setPanel(false);
       return;
@@ -549,7 +645,8 @@ export function mountReader(root, { source, fileId }) {
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(event.target?.tagName ?? '') && event.key !== 'Escape') return;
     showChrome();
     if (event.key === 'Escape') {
-      if (panelOpen) setPanel(false);
+      if (editor.isOpen) editor.requestClose();
+      else if (panelOpen) setPanel(false);
       else if (!drawer.hidden && !isDesktop()) setSidebar(false);
       return;
     }
@@ -591,7 +688,12 @@ export function mountReader(root, { source, fileId }) {
         return act(() => changeSize(-SIZES.step));
       case 't':
       case 'T':
-        return act(() => setSidebar(drawer.hidden));
+        return act(() => setSidebar(drawer.hidden, 'contents'));
+      case 'm':
+      case 'M':
+        // With text selected this adds a memo to it; otherwise it opens the list of memos.
+        if (!memosEnabled) return;
+        return act(() => bookMemos?.addFromSelection() || toggleMemos());
       case 'f':
       case 'F':
         return act(toggleFullscreen);
@@ -647,6 +749,9 @@ export function mountReader(root, { source, fileId }) {
     document.removeEventListener('fullscreenchange', onFullscreenChange);
     document.removeEventListener('visibilitychange', onVisibility);
     window.removeEventListener('pagehide', saveNow);
+    bookMemos?.destroy();
+    editor.destroy();
+    bubble.el.remove();
     view?.destroy();
     state.ebook?.destroy();
     if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
