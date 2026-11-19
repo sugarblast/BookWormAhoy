@@ -14,7 +14,7 @@ server, no database, no analytics and no cookies of its own.
   never the rest of your Drive. These books are not copied into the browser.
 - **Dropbox**: Dropbox's own file chooser; each chosen book is downloaded into this
   browser (Dropbox's links expire after a few hours, so there is nothing to refer back to).
-- **Shelf**: responsive grid, covers made from page 1, search, sort, "Continue reading".
+- **Shelf**: responsive grid, covers made from page 1, search, sort, "Continue reading". Under the storage bar a **Files you can add** list shows every supported file type with its extensions (built from `src/lib/formats.js`, so it always matches what the app accepts).
 - **Reader**: single page, facing pages, or continuous scroll; page-turn
   animation; fit page / fit width / zoom; light, sepia and dark themes; a ribbon
   scrubber; a drawer with the PDF's own table of contents and a page thumbnail grid.
@@ -26,7 +26,7 @@ server, no database, no analytics and no cookies of its own.
   Memos are kept in IndexedDB next to reading progress, never leave the browser, and
   are deleted with the book (the removal question says how many). Comics (CBZ) have
   no text to select, so they have no memos.
-- **Footer**: links to the Privacy Policy and Terms of Service (new tab) and a **Dev info** window with the developer's LinkedIn and GitHub links (plain links; nothing is contacted until one is clicked).
+- **Footer**: links to the Privacy Policy and Terms of Service (new tab), a **Dev info** window (the developer's LinkedIn and GitHub links, and an **Other projects** section) and a **Donations** window (PayPal link, a Zelle QR code and a Venmo link). The links are plain links and the QR code is a local picture (`public/zelle-qr.png`); nothing is contacted until a link is clicked.
 
 ## Formats
 
@@ -209,6 +209,7 @@ public/privacy.html         the privacy policy page (served as /privacy)
 public/terms.html           the terms of service page (served as /terms)
 public/_headers             Cloudflare Pages security and cache headers
 public/logo.webp            the Bookworm Ahoy logo (shelf header, empty-shelf hero, legal pages)
+public/zelle-qr.png         the Zelle QR code shown in the Donations window
 public/favicon.ico, favicon-32.png, apple-touch-icon.png   browser tab and home-screen icons
 .github/workflows/deploy.yml    optional GitHub Pages deploy (not needed on Cloudflare)
 src/
@@ -234,7 +235,10 @@ src/
     books.js  progress.js  settings.js  db.js  dom.js  icons.js
   views/library.js          first screen, shelf, search, sort, continue reading, adding books
   views/addDialog.js        the Add books window (tiles, drop area)
-  views/devDialog.js        the Dev info window (the developer's LinkedIn and GitHub links, edit DEVELOPER at the top)
+  views/infoDialog.js       the small window shared by Dev info and Donations, and the link card
+  views/devDialog.js        the Dev info window (LinkedIn, GitHub and other projects; edit DEVELOPER at the top)
+  views/donateDialog.js     the Donations window (PayPal, Zelle QR, Venmo; edit DONATE at the top)
+  views/fileTypes.js        the "Files you can add" list under the storage bar
   views/storageMeter.js     the storage bar
   reader/
     index.js                picks the PDF reader or the book reader for a book

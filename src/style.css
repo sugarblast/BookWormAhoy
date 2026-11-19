@@ -334,6 +334,35 @@ a:focus-visible {
   border-color: var(--accent);
   transform: translateY(-1px);
 }
+/* "Donations" window: the Zelle code sits on a white card so it scans in every theme */
+.zelle-card {
+  display: grid;
+  justify-items: center;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--bg);
+}
+.zelle-qr {
+  display: block;
+  width: min(100%, 14rem);
+  height: auto;
+  border-radius: 0.5rem;
+  background: #fff; /* a QR code needs a light margin around it, whatever the theme */
+  image-rendering: pixelated;
+}
+/* "Files you can add" under the storage bar */
+.type-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  padding: 0.25rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
 .dropzone {
   display: grid;
   justify-items: center;

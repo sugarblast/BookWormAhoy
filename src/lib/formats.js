@@ -17,16 +17,16 @@ export const FORMATS = {
   },
   // .cbr and .cb7 are listed here because many of them are really ZIP files; ./ebook/sniff.js checks.
   cbz: { label: 'CBZ', extensions: ['cbz', 'cbr', 'cb7'], mimes: ['application/vnd.comicbook+zip', 'application/x-cbz', 'application/vnd.comicbook-rar', 'application/x-cbr'], supported: true },
-  cbt: { label: 'CBT', extensions: ['cbt'], mimes: ['application/x-cbt'], supported: true, listed: false },
+  cbt: { label: 'CBT', extensions: ['cbt'], mimes: ['application/x-cbt'], supported: true, listed: false, with: 'cbz' },
   txt: { label: 'TXT', extensions: ['txt', 'text'], mimes: ['text/plain'], supported: true },
   html: { label: 'HTML', extensions: ['html', 'htm', 'xhtml', 'xht'], mimes: ['text/html', 'application/xhtml+xml'], supported: true },
-  htmlz: { label: 'HTMLZ', extensions: ['htmlz'], mimes: ['application/x-htmlz'], supported: true, listed: false },
-  txtz: { label: 'TXTZ', extensions: ['txtz'], mimes: ['application/x-txtz'], supported: true, listed: false },
+  htmlz: { label: 'HTMLZ', extensions: ['htmlz'], mimes: ['application/x-htmlz'], supported: true, listed: false, with: 'html' },
+  txtz: { label: 'TXTZ', extensions: ['txtz'], mimes: ['application/x-txtz'], supported: true, listed: false, with: 'txt' },
   markdown: { label: 'Markdown', extensions: ['md', 'markdown', 'mdown', 'mkd'], mimes: ['text/markdown', 'text/x-markdown'], supported: true },
   rtf: { label: 'RTF', extensions: ['rtf'], mimes: ['application/rtf', 'text/rtf'], supported: true },
   docx: { label: 'DOCX', extensions: ['docx'], mimes: ['application/vnd.openxmlformats-officedocument.wordprocessingml.document'], supported: true },
   odt: { label: 'ODT', extensions: ['odt'], mimes: ['application/vnd.oasis.opendocument.text'], supported: true },
-  tcr: { label: 'TCR', extensions: ['tcr'], mimes: ['application/x-tcr'], supported: true, listed: false },
+  tcr: { label: 'TCR', extensions: ['tcr'], mimes: ['application/x-tcr'], supported: true, listed: false, with: 'txt' },
 
   // Recognised only so Bookworm can explain why it will not open them.
   kfx: {
@@ -129,6 +129,19 @@ export const PICKER_MIMES = [
     'application/octet-stream',
   ]),
 ].join(',');
+
+/**
+ * What the shelf shows under the storage bar: one entry per listed format with every extension it opens
+ * (a secondary format such as TXTZ is shown with the format it belongs to, via `with`).
+ */
+export function supportedTypes() {
+  return listedFormats().map((format) => {
+    const key = Object.keys(FORMATS).find((name) => FORMATS[name] === format);
+    const related = supportedFormats().filter((other) => other.with === key);
+    const extensions = [format, ...related].flatMap((one) => one.extensions);
+    return { label: format.label, extensions: [...new Set(extensions)] };
+  });
+}
 
 /** Human list for messages: "PDF, EPUB, MOBI, AZW3, FB2, CBZ, TXT, HTML, Markdown, RTF, DOCX and ODT". */
 export function supportedList() {
