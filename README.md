@@ -19,6 +19,13 @@ server, no database, no analytics and no cookies of its own.
   animation; fit page / fit width / zoom; light, sepia and dark themes; a ribbon
   scrubber; a drawer with the PDF's own table of contents and a page thumbnail grid.
 - **Progress**: last page (or place in the text) per book, kept in IndexedDB.
+- **Memos**: select text in any PDF or ebook and choose **Add memo** to write a note
+  on that passage; it stays highlighted (click it to read, edit or delete the memo).
+  The side drawer has a **Memos** tab listing the book's memos in reading order;
+  choosing one turns to its page or chapter, flashes the passage and opens the memo.
+  Memos are kept in IndexedDB next to reading progress, never leave the browser, and
+  are deleted with the book (the removal question says how many). Comics (CBZ) have
+  no text to select, so they have no memos.
 - **Footer**: links to the Privacy Policy and Terms of Service (new tab) and a **Dev info** window with the developer's LinkedIn and GitHub links (plain links; nothing is contacted until one is clicked).
 
 ## Formats
@@ -142,7 +149,7 @@ tab, so a book, an upload or a transfer in progress is never interrupted); the l
 `import.meta.env.BASE_URL`, and the "Back to Bookworm" links on the pages are relative (`./`), so
 they stay on whatever host serves the site.
 
-**Cookies.** The app sets none. It stores books, progress and settings in IndexedDB and
+**Cookies.** The app sets none. It stores books, progress, memos and settings in IndexedDB and
 `localStorage` (strictly necessary, never sent anywhere), so it shows no cookie banner. Google's and
 Dropbox's scripts can set their own cookies once you use them, and the app loads them only when you
 open a Google Drive or Add books entry point (or if you connected Drive before), never while you just browse
@@ -221,6 +228,9 @@ src/
                             (zip.js reads zip files with the browser's own inflate;
                             html.js cleans chapters; index.js is the entry point)
     covers.js               cover queue + IndexedDB cache
+    memos.js                memo storage (IndexedDB store `memos`, one record per memo)
+    anchor.js               finds a memo's passage in a chapter again: character offsets plus
+                            quote and surrounding text; draws and removes the highlights
     books.js  progress.js  settings.js  db.js  dom.js  icons.js
   views/library.js          first screen, shelf, search, sort, continue reading, adding books
   views/addDialog.js        the Add books window (tiles, drop area)
@@ -232,6 +242,9 @@ src/
     bookReader.js           the reader for every other format: chrome, contents, text settings, progress
     bookView.js             shows one chapter at a time in a sandboxed frame, as pages or scroll
     outline.js              table of contents tree
+    memoUi.js               the Add memo button, the memo window and the drawer list (shared)
+    bookMemos.js            memos in ebooks: selection, highlights in each chapter, jumping to one
+    pdfMemos.js             memos in PDFs: line rectangles stored as fractions of the page, highlight layer
     thumbnails.js           lazy page thumbnail grid
 ```
 
@@ -266,6 +279,7 @@ own estimate for this site). What counts:
 - Books added from **this device** or **Dropbox** are copied into the browser, so they take space.
 - Books from **Google Drive** are not copied; only a small cover image is kept.
 - Covers are small and are kept for every book.
+- Memos are small text records; they are removed together with their book.
 
 Bookworm refuses a file that clearly will not fit and says so; remove books with
 the ✕ on the shelf to make room. Browsers may clear a site's data when the disk
@@ -276,7 +290,9 @@ you use often). Private or incognito windows have little room and forget everyth
 ## Keyboard (reader)
 
 `←` `→` turn pages · `Space` / `Shift+Space` next / previous · `Home` `End` ·
-`+` `-` zoom · `0` reset fit · `t` contents drawer · `f` fullscreen · `Esc` close drawer.
+`+` `-` zoom · `0` reset fit · `t` contents drawer · `m` add a memo to the selected
+text (or open the memo list when nothing is selected) · `f` fullscreen · `Esc` close the
+memo window or the drawer.
 On touch screens: swipe to turn, tap to show or hide the controls.
 
 Ebooks use the same keys, plus `+` / `-` for text size (in a book these change the

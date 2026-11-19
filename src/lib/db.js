@@ -1,15 +1,16 @@
-// IndexedDB wrapper. Four object stores, all keyed by `id`:
+// IndexedDB wrapper. Five object stores, all keyed by `id`:
 //   progress  last page read per book
 //   covers    generated cover thumbnails (Blobs)
 //   files     books added to this browser (Blobs; `format` says which kind)
 //   meta      small cached values, e.g. the last Drive listing
+//   memos     notes attached to highlighted passages (added in version 2; see lib/memos.js)
 //
 // If IndexedDB is unavailable (some private-browsing modes) everything falls
 // back to in-memory maps so the app still works for the current session.
 
 const NAME = 'bookworm';
-const VERSION = 1;
-const STORES = ['progress', 'covers', 'files', 'meta'];
+const VERSION = 2;
+const STORES = ['progress', 'covers', 'files', 'meta', 'memos'];
 
 const memory = Object.fromEntries(STORES.map((store) => [store, new Map()]));
 let connection = null;
@@ -27,7 +28,15 @@ function open() {
           }
         }
       };
-      request.onsuccess = () => resolve(request.result);
+      request.onsuccess = () => {
+        // A newer version of the app opened in another tab needs to upgrade the database: step aside
+        // for it, and reconnect on the next call if this tab is still in use.
+        request.result.onversionchange = () => {
+          request.result.close();
+          connection = null;
+        };
+        resolve(request.result);
+      };
       request.onerror = () => {
         useMemory = true;
         resolve(null);

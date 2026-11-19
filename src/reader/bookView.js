@@ -56,8 +56,9 @@ export function readTheme() {
  * @param {(zone) => void} options.onTap       'left' | 'right' | 'center'
  * @param {(event) => void} options.onKey      key presses that happen inside the frame
  * @param {() => void} options.onActivity      the mouse moved inside the frame (so the toolbars can reappear)
+ * @param {(doc, index) => void} options.onChapter  a chapter's document has just been created (memo highlights are added here)
  */
-export function createBookView({ host, book, onRelocate, onLink, onTap, onKey, onActivity }) {
+export function createBookView({ host, book, onRelocate, onLink, onTap, onKey, onActivity, onChapter }) {
   const iframe = document.createElement('iframe');
   iframe.className = 'book-frame';
   iframe.setAttribute('sandbox', 'allow-same-origin');
@@ -136,6 +137,10 @@ export function createBookView({ host, book, onRelocate, onLink, onTap, onKey, o
       html, body { background: ${theme.bg}; }
       img, svg, video { max-width: 100% !important; object-fit: contain; }
       a[data-bw] { cursor: pointer; }
+      mark.bw-memo { background: ${theme.scheme === 'dark' ? 'rgb(245 197 66 / 0.30)' : 'rgb(245 197 66 / 0.50)'} !important; color: inherit !important; border-radius: 0.15em; cursor: pointer; }
+      mark.bw-memo.bw-flash { animation: bw-flash 1.8s ease-out 1; }
+      @keyframes bw-flash { 0%, 45% { background: rgb(245 197 66 / 0.95); box-shadow: 0 0 0 0.2em rgb(245 197 66 / 0.95); } 100% { box-shadow: 0 0 0 0.2em rgb(245 197 66 / 0); } }
+      @media (prefers-reduced-motion: reduce) { mark.bw-memo.bw-flash { animation: none; box-shadow: 0 0 0 0.2em ${theme.link}; } }
     `;
     const blocks = book.fixed
       ? ''
@@ -244,18 +249,24 @@ export function createBookView({ host, book, onRelocate, onLink, onTap, onKey, o
     return doc.getElementById(fragment) ?? doc.getElementsByName(fragment)[0] ?? null;
   }
 
-  function place({ fraction: wanted = 0, fragment = '', end = false } = {}) {
+  function findMemo(id) {
+    if (!id || !state.doc) return null;
+    return [...state.doc.querySelectorAll('mark[data-memo]')].find((mark) => mark.dataset.memo === id) ?? null;
+  }
+
+  function place({ fraction: wanted = 0, fragment = '', end = false, memo = '' } = {}) {
     const el = scroller();
-    const target = fragment ? findElement(fragment) : null;
+    const target = fragment ? findElement(fragment) : memo ? findMemo(memo) : null;
     if (paged()) {
       if (target) {
-        const x = target.getBoundingClientRect().left + el.scrollLeft;
+        const box = target.getClientRects()[0] ?? target.getBoundingClientRect(); // the first line, if the passage runs over several
+        const x = box.left + el.scrollLeft;
         state.page = Math.min(state.pageCount - 1, Math.max(0, Math.floor(x / state.geometry.W)));
       } else if (end) state.page = state.pageCount - 1;
       else state.page = Math.min(state.pageCount - 1, Math.max(0, Math.floor(wanted * state.pageCount + 1e-6)));
       applyPage();
     } else if (target) {
-      target.scrollIntoView({ block: 'start' });
+      target.scrollIntoView({ block: memo ? 'center' : 'start' });
     } else if (end) {
       el.scrollTop = el.scrollHeight;
     } else {
@@ -338,6 +349,7 @@ export function createBookView({ host, book, onRelocate, onLink, onTap, onKey, o
     state.chapter = chapter;
     state.doc = iframe.contentDocument;
     bind(state.doc);
+    onChapter?.(state.doc, index);
     await settle(state.doc);
     if (token !== state.generation) return false;
     writeStyles();
@@ -446,6 +458,7 @@ export function createBookView({ host, book, onRelocate, onLink, onTap, onKey, o
         return;
       }
       if (doc.getSelection()?.toString()) return; // the reader is selecting text
+      if (event.target.closest?.('mark[data-memo]')) return; // a highlighted memo opens that memo instead (see bookMemos.js)
       const width = doc.documentElement.clientWidth || 1;
       const x = event.clientX / width;
       if (paged() && x < 0.28) onTap?.('left');
@@ -556,6 +569,11 @@ export function createBookView({ host, book, onRelocate, onLink, onTap, onKey, o
     },
     scrollToFragment(fragment) {
       place({ fragment });
+      emit();
+    },
+    /** Brings a memo's highlight onto the screen (turning to the right page in the paged layout). */
+    scrollToMemo(id, fraction = 0) {
+      place({ memo: id, fraction });
       emit();
     },
     destroy() {

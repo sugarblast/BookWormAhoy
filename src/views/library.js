@@ -18,6 +18,7 @@ import { bookCache, bookFromProgress, bookHref, driveBook, localBook } from '../
 import { db } from '../lib/db.js';
 import { fractionRead, isStarted, loadAllProgress } from '../lib/progress.js';
 import { forgetCover, requestCover } from '../lib/covers.js';
+import { countMemos, deleteMemosOf } from '../lib/memos.js';
 
 // The logo ships in public/; BASE_URL keeps the path right on any host or sub-path.
 const LOGO_URL = `${import.meta.env.BASE_URL}logo.webp`;
@@ -545,10 +546,14 @@ export function mountLibrary(root, { restoreScroll = 0 } = {}) {
     if (added) toast(added === 1 ? 'Saved 1 book from Dropbox to this browser.' : `Saved ${added} books from Dropbox to this browser.`);
   }
 
+  /** A sentence for the removal question when the book has memos, since those go with it. */
+  const memoWarning = (count) => (count ? ` Its ${count === 1 ? '1 memo' : `${count} memos`} will be deleted too.` : '');
+
   async function removeLocal(book) {
-    const ok = window.confirm(`Remove "${book.title}" from this browser? ${book.origin === 'dropbox' ? 'The original stays in your Dropbox.' : 'The original file on your device is not touched.'}`);
+    const memos = await countMemos(book.id);
+    const ok = window.confirm(`Remove "${book.title}" from this browser? ${book.origin === 'dropbox' ? 'The original stays in your Dropbox.' : 'The original file on your device is not touched.'}${memoWarning(memos)}`);
     if (!ok) return;
-    await Promise.allSettled([db.delete('files', book.fileId), db.delete('progress', book.id), forgetCover(book.id)]);
+    await Promise.allSettled([db.delete('files', book.fileId), db.delete('progress', book.id), forgetCover(book.id), deleteMemosOf(book.id)]);
     state.progress.delete(book.id);
     bookCache.delete(book.id);
     await readLocal();
@@ -556,9 +561,10 @@ export function mountLibrary(root, { restoreScroll = 0 } = {}) {
   }
 
   async function removeDrive(book) {
-    const ok = window.confirm(`Take "${book.title}" off your shelf? The file stays in your Google Drive.`);
+    const memos = await countMemos(book.id);
+    const ok = window.confirm(`Take "${book.title}" off your shelf? The file stays in your Google Drive.${memoWarning(memos)}`);
     if (!ok) return;
-    await Promise.allSettled([db.delete('progress', book.id), forgetCover(book.id)]);
+    await Promise.allSettled([db.delete('progress', book.id), forgetCover(book.id), deleteMemosOf(book.id)]);
     state.progress.delete(book.id);
     bookCache.delete(book.id);
     state.drive = state.drive.filter((item) => item.id !== book.id);
