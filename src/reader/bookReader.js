@@ -370,6 +370,11 @@ export function mountReader(root, { source, fileId }) {
     saveNow(); // refreshes "last opened" so the shelf sorts by recent reading
     showChrome();
     view.focus();
+    // Nothing on a phone says that the screen can be tapped or swiped, so say it once.
+    if (matchMedia('(pointer: coarse)').matches && !settings.get('touchHint')) {
+      settings.set('touchHint', true);
+      toast('Tap the middle of the page for the controls. Tap an edge or swipe to turn pages.', { timeout: 7000 });
+    }
     cacheCover();
   }
 
@@ -706,6 +711,7 @@ export function mountReader(root, { source, fileId }) {
    * ================================================================ */
 
   function saveNow() {
+    if (state.ready && !destroyed) view?.sync(); // read the position as it is right now, not as it was last reported
     const info = state.location;
     if (!state.book || !state.ebook || !state.ready || !info) return;
     const fixed = state.ebook.fixed;

@@ -54,6 +54,9 @@ function openChooser() {
   });
 }
 
+/** True once Dropbox's script has loaded, i.e. the Chooser can open straight from a tap. */
+export const isDropboxReady = () => Boolean(window.Dropbox?.choose);
+
 /** Opens Dropbox's file window; resolves with the chosen books ([] if cancelled). */
 export function chooseFromDropbox() {
   // Already loaded: open synchronously so the browser counts it as part of the click.

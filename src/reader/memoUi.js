@@ -10,6 +10,7 @@ import { MEMO_LIMITS } from '../lib/memos.js';
 
 export const squash = (text) => String(text).replace(/\s+/g, ' ').trim();
 const isPhone = () => matchMedia('(max-width: 640px)').matches;
+const isTouch = () => matchMedia('(pointer: coarse)').matches;
 
 /** Puts a fixed-position element next to a rectangle given in viewport coordinates. */
 function placeBeside(el, rect, gap) {
@@ -28,25 +29,60 @@ function placeBeside(el, rect, gap) {
   el.style.top = `${Math.round(top)}px`;
 }
 
-/** The "Add memo" button next to a selection. Pressing it does not disturb the selection. */
+/**
+ * The "Add memo" button for a selection. Pressing it does not disturb the selection.
+ *
+ * With a mouse it sits beside the selected text. On a touch screen it cannot: the phone draws its own menu
+ * (Copy, Look Up, Share...) right beside the selection and that menu is drawn over the page, so a button
+ * placed there is hidden behind it. There the button is docked to the top or bottom edge of the screen,
+ * whichever is farther from the selected text (the phone's menu stays next to the text).
+ */
 export function createBubble(host) {
   let press = null;
+  let pressedAt = 0;
   const el = h('button', { class: 'memo-bubble', type: 'button', hidden: true, 'aria-label': 'Add a memo to the selected text' }, icon('memo', 'size-4'), h('span', null, 'Add memo'));
-  el.addEventListener('pointerdown', (event) => event.preventDefault());
+  // A press must not take the selection away (a mouse down or, on iPhone, the tap's emulated mouse down would).
+  for (const type of ['pointerdown', 'mousedown']) {
+    el.addEventListener(type, (event) => {
+      event.preventDefault();
+      pressedAt = Date.now();
+    });
+  }
+  el.addEventListener('touchstart', () => (pressedAt = Date.now()), { passive: true });
   el.addEventListener('click', () => press?.());
   host.append(el);
+
+  function dock(rect) {
+    const tall = window.innerHeight;
+    const near = (edge) => (edge === 'bottom' ? rect.bottom > tall - 170 : rect.top < 170); // the text is close to that edge
+    let edge = el.dataset.dock;
+    if (!edge || near(edge)) edge = near('bottom') ? 'top' : 'bottom';
+    el.dataset.dock = edge;
+    el.style.left = '';
+    el.style.top = '';
+  }
+
   return {
     el,
     get shown() {
       return !el.hidden;
     },
+    /** True while the button is being pressed: the phone may drop the selection just then, and the button must stay. */
+    get pressing() {
+      return Date.now() - pressedAt < 900;
+    },
     show(rect, onPress) {
       press = onPress;
       el.hidden = false;
-      placeBeside(el, rect, 8);
+      if (isTouch()) dock(rect);
+      else {
+        delete el.dataset.dock;
+        placeBeside(el, rect, 8);
+      }
     },
     hide() {
       el.hidden = true;
+      delete el.dataset.dock;
       press = null;
     },
   };
@@ -118,8 +154,10 @@ export function createEditor(host, { onClosed } = {}) {
     el.style.setProperty('--memo-kb', `${Math.max(0, Math.round(window.innerHeight - viewport.height - viewport.offsetTop))}px`);
   }
 
+  let outsideAt = 0;
   function onOutside(event) {
     if (!current || el.contains(event.target) || event.target.closest?.('.memo-bubble')) return;
+    outsideAt = Date.now();
     requestClose();
   }
 
@@ -232,6 +270,12 @@ export function createEditor(host, { onClosed } = {}) {
     reposition,
     requestClose,
     close,
+    /** True once if a press outside the window has just been dealt with, so its click does not also turn a page. */
+    consumeOutside() {
+      const recent = outsideAt && Date.now() - outsideAt < 600;
+      outsideAt = 0;
+      return Boolean(recent);
+    },
     destroy() {
       current = null;
       document.removeEventListener('pointerdown', onOutside, true);

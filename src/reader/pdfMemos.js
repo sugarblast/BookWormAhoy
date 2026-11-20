@@ -28,6 +28,7 @@ const round = (n) => Math.round(n * 10000) / 10000;
 export function createPdfMemos({ container, viewerEl, getPageDiv, store, editor, bubble, notify }) {
   let timer = 0;
   let pointerDown = false;
+  let swallowedAt = 0;
   let frame = 0;
   let destroyed = false;
   const drawn = new Set(); // pages that have had a highlight layer put on them
@@ -236,7 +237,7 @@ export function createPdfMemos({ container, viewerEl, getPageDiv, store, editor,
     clearTimeout(timer);
     if (destroyed || pointerDown || editor.isOpen) return;
     const selected = readSelection();
-    if (!selected) return bubble.hide();
+    if (!selected) return bubble.pressing ? undefined : bubble.hide(); // a phone may drop the selection as the button is pressed
     const { anchor } = selected;
     bubble.show(anchor, () => begin(selected.memo));
   }
@@ -271,6 +272,7 @@ export function createPdfMemos({ container, viewerEl, getPageDiv, store, editor,
   };
   const onPointerDown = (event) => {
     if (event.pointerType === 'mouse') pointerDown = event.button === 0;
+    if (bubble.shown) swallowedAt = Date.now();
     if (!event.target.closest?.('.memo-badge')) bubble.hide();
   };
   const onPointerUp = () => {
@@ -314,19 +316,24 @@ export function createPdfMemos({ container, viewerEl, getPageDiv, store, editor,
 
   // A click on highlighted text opens its memo. The text layer covers the page, so this works out
   // from the pointer's place which highlight was hit.
-  const onClick = (event) => {
-    if (!document.getSelection()?.isCollapsed) return;
-    if (event.target.closest?.('a, button, input, textarea')) return;
+  /** The memo whose highlight a click or tap landed on (the newest where they overlap), or null. */
+  function memoAt(event) {
+    if (!document.getSelection()?.isCollapsed) return null;
+    if (event.target.closest?.('a, button, input, textarea')) return null;
     const page = event.target.closest?.('.page[data-page-number]');
     const box = page?.getBoundingClientRect();
-    if (!box?.width) return;
+    if (!box?.width) return null;
     const x = (event.clientX - box.left) / box.width;
     const y = (event.clientY - box.top) / box.height;
     const slack = 0.002;
     let hit = null;
     for (const memo of memosOn(Number(page.dataset.pageNumber))) {
-      if (memo.rects.some(([rx, ry, rw, rh]) => x >= rx - slack && x <= rx + rw + slack && y >= ry - slack && y <= ry + rh + slack)) hit = memo; // the newest listed wins where they overlap
+      if (memo.rects.some(([rx, ry, rw, rh]) => x >= rx - slack && x <= rx + rw + slack && y >= ry - slack && y <= ry + rh + slack)) hit = memo;
     }
+    return hit;
+  }
+  const onClick = (event) => {
+    const hit = memoAt(event);
     if (hit) open(hit.id);
   };
 
@@ -375,6 +382,13 @@ export function createPdfMemos({ container, viewerEl, getPageDiv, store, editor,
     refresh,
     refreshSoon,
     addFromSelection,
+    memoAt,
+    /** True once for the tap that only dismissed the Add memo button or the memo window, so it does not also turn the page. */
+    consumeTap() {
+      const swallow = swallowedAt && Date.now() - swallowedAt < 600;
+      swallowedAt = 0;
+      return Boolean(swallow) || editor.consumeOutside();
+    },
     destroy() {
       destroyed = true;
       clearTimeout(timer);
