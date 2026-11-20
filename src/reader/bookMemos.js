@@ -161,7 +161,7 @@ export function createBookMemos({ stage, store, editor, bubble, notify }) {
     clearTimeout(timer);
     if (!doc || pointerDown || editor.isOpen) return;
     const selected = readSelection();
-    if (!selected) return bubble.hide();
+    if (!selected) return bubble.pressing ? undefined : bubble.hide(); // a phone may drop the selection as the button is pressed
     bubble.show(inPage(selected.rects[selected.rects.length - 1]), () => begin(selected.memo));
   }
 

@@ -8,13 +8,17 @@ import { createStorageMeter } from './storageMeter.js';
 
 /**
  * sources: { drive: true | 'soon' | false, dropbox: boolean }   ('soon' shows a disabled "Coming soon" tile)
- * handlers: { onFiles(files), onDrive(), onDropbox(), onDriveIntent(), onDropboxIntent() }
+ * handlers: { onFiles(files), onDrive(), onDropbox(), onDriveIntent(), onDropboxIntent(), isDropboxReady() }
  *
  * The *Intent handlers fire when someone points at, focuses or presses a source's tile,
  * just before the click. They let a source warm up its third-party script in time for the
  * click without contacting Google or Dropbox for people who only add files from this device.
+ * A touch screen cannot point, and a finger's press and tap are only a few milliseconds apart, so there
+ * the Dropbox script is fetched as soon as this window opens (see privacy.html). Browsers on phones only
+ * allow Dropbox's window to open straight from a tap, so a tap that comes before the script has loaded does
+ * not close this window: it says Dropbox is getting ready and the next tap opens it.
  */
-export function openAddDialog({ sources, onFiles, onDrive, onDropbox, onDriveIntent, onDropboxIntent }) {
+export function openAddDialog({ sources, onFiles, onDrive, onDropbox, onDriveIntent, onDropboxIntent, isDropboxReady }) {
   const meter = createStorageMeter();
   const input = h('input', { type: 'file', accept: ACCEPT, multiple: true, class: 'hidden', 'aria-label': 'Choose book files from this device' });
 
@@ -25,9 +29,28 @@ export function openAddDialog({ sources, onFiles, onDrive, onDropbox, onDriveInt
   };
 
   const tile = (label, hint, iconName, onclick, id, onIntent) => {
-    const el = h('button', { class: 'tile', type: 'button', 'data-source': id, onclick }, icon(iconName, 'size-7'), h('span', null, label), h('span', { class: 'tile-hint' }, hint));
+    const hintEl = h('span', { class: 'tile-hint' }, hint);
+    const el = h('button', { class: 'tile', type: 'button', 'data-source': id, onclick: (event) => onclick(event, { el, hintEl, hint }) }, icon(iconName, 'size-7'), h('span', null, label), hintEl);
     if (onIntent) for (const type of ['pointerenter', 'pointerdown', 'focus']) el.addEventListener(type, () => onIntent(), { passive: true });
     return el;
+  };
+
+  // Dropbox's window must open from inside the tap. If its script has not arrived yet, wait for it here, in this
+  // window, instead of closing the window and opening Dropbox's later (which a phone's browser would block).
+  const dropboxTile = (event, { el, hintEl, hint }) => {
+    if (!isDropboxReady || isDropboxReady()) return finish(onDropbox);
+    hintEl.textContent = 'Getting Dropbox ready\u2026';
+    el.setAttribute('aria-busy', 'true');
+    Promise.resolve(onDropboxIntent?.()).then(
+      () => {
+        el.removeAttribute('aria-busy');
+        hintEl.textContent = 'Ready. Tap again to open Dropbox';
+      },
+      () => {
+        el.removeAttribute('aria-busy');
+        hintEl.textContent = 'Could not load Dropbox. Check your connection, then tap to retry';
+      },
+    );
   };
 
   // A source that is not switched on yet: visible and focusable so people (and screen readers) can see it
@@ -75,7 +98,7 @@ export function openAddDialog({ sources, onFiles, onDrive, onDropbox, onDriveInt
       : sources.drive
         ? tile('Google Drive', 'Pick books in Google\'s window', 'drive', () => finish(onDrive), 'drive', onDriveIntent)
         : null,
-    sources.dropbox ? tile('Dropbox', 'Pick books, saved to this browser', 'dropbox', () => finish(onDropbox), 'dropbox', onDropboxIntent) : null,
+    sources.dropbox ? tile('Dropbox', 'Pick books, saved to this browser', 'dropbox', dropboxTile, 'dropbox', onDropboxIntent) : null,
   );
 
   const parts = [
@@ -104,5 +127,6 @@ export function openAddDialog({ sources, onFiles, onDrive, onDropbox, onDriveInt
   document.body.append(dialog);
   dialog.showModal();
   meter.refresh();
+  if (sources.dropbox && !matchMedia('(hover: hover)').matches) onDropboxIntent?.(); // touch screen: nothing to point with, so get ready now
   return dialog;
 }

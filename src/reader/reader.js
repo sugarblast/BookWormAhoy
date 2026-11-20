@@ -383,6 +383,7 @@ export function mountReader(root, { source, fileId }) {
   }
 
   function onPagesInit() {
+    syncTouchActionSoon();
     pdfMemos?.redraw();
     applyZoom();
     const saved = state.saved;
@@ -392,6 +393,7 @@ export function mountReader(root, { source, fileId }) {
     saveNow(); // refreshes "last opened" so the shelf sorts by recent reading
     container.focus({ preventScroll: true });
     showChrome();
+    touchHintOnce();
   }
 
   function onPageRendered() {
@@ -410,6 +412,7 @@ export function mountReader(root, { source, fileId }) {
 
   function onScaleChanging({ scale }) {
     zoomLabel.textContent = `${Math.round(scale * 100)}%`;
+    syncTouchActionSoon();
     pdfMemos?.refreshSoon();
   }
 
@@ -431,6 +434,7 @@ export function mountReader(root, { source, fileId }) {
     }
     ui.dataset.layout = layout;
     syncLayoutButtons();
+    syncTouchActionSoon();
   }
 
   function syncLayoutButtons() {
@@ -656,28 +660,62 @@ export function mountReader(root, { source, fileId }) {
   ui.addEventListener('pointermove', (event) => {
     if (event.pointerType === 'mouse') showChrome();
   });
-  container.addEventListener('click', () => {
-    if (!matchMedia('(pointer: coarse)').matches) return;
+  /* ---------------- touch screens ----------------
+   * Tap the middle: show or hide the controls. Tap the left or right edge, or swipe sideways: previous or next page
+   * (single-page and facing layouts, when the page is not zoomed past the screen). */
+  const isTouch = () => matchMedia('(pointer: coarse)').matches;
+  const pageFitsSideways = () => container.scrollWidth <= container.clientWidth + 4;
+  const canTurnByTouch = () => Boolean(viewer) && isPageMode() && pageFitsSideways();
+
+  // A browser takes over a drag it thinks is a pan, and then cancels the page's pointer events: that is why swiping
+  // used to do nothing on a phone. So while a sideways drag means "turn the page", the browser is told to pan only
+  // up and down (and pinch); once the page is zoomed past the screen it may pan sideways again.
+  function syncTouchAction() {
+    container.style.touchAction = canTurnByTouch() ? 'pan-y pinch-zoom' : '';
+  }
+  const syncTouchActionSoon = () => requestAnimationFrame(syncTouchAction);
+  const touchObserver = new ResizeObserver(syncTouchActionSoon);
+  touchObserver.observe(container);
+
+  // Nothing on a phone says that the screen can be tapped or swiped, so say it once.
+  function touchHintOnce() {
+    if (!isTouch() || settings.get('touchHint')) return;
+    settings.set('touchHint', true);
+    toast('Tap the middle of the page for the controls. Tap an edge or swipe to turn pages.', { timeout: 7000 });
+  }
+
+  function toggleChrome() {
     if (ui.dataset.chrome === 'shown') {
       ui.dataset.chrome = 'hidden';
       clearTimeout(chromeTimer);
     } else showChrome();
+  }
+
+  container.addEventListener('click', (event) => {
+    if (!isTouch()) return;
+    if (pdfMemos?.consumeTap()) return; // that tap only dismissed the Add memo button or a memo window
+    if (pdfMemos?.memoAt(event)) return; // a tap on a highlight opens its memo (see pdfMemos.js)
+    if (event.target.closest?.('a, button, input, textarea')) return; // links in the PDF keep working
+    if (!document.getSelection()?.isCollapsed) return; // the reader is selecting text
+    const box = container.getBoundingClientRect();
+    const x = (event.clientX - box.left) / (box.width || 1);
+    if (canTurnByTouch() && x < 0.25) viewer.previousPage();
+    else if (canTurnByTouch() && x > 0.75) viewer.nextPage();
+    else toggleChrome();
   });
 
-  // Swipe to turn pages on touch screens (only when the page is not panned/zoomed).
   let swipe = null;
   container.addEventListener('pointerdown', (event) => {
     swipe = event.pointerType === 'touch' && event.isPrimary ? { x: event.clientX, y: event.clientY, t: performance.now() } : null;
   });
   container.addEventListener('pointercancel', () => (swipe = null));
   container.addEventListener('pointerup', (event) => {
-    if (!swipe || !viewer || !isPageMode()) return;
+    if (!swipe || !canTurnByTouch()) return;
     const dx = event.clientX - swipe.x;
     const dy = event.clientY - swipe.y;
     const dt = performance.now() - swipe.t;
     swipe = null;
-    if (dt > 700 || Math.abs(dx) < 70 || Math.abs(dy) > 50) return;
-    if (container.scrollWidth > container.clientWidth + 4) return;
+    if (dt > 700 || Math.abs(dx) < 60 || Math.abs(dy) > 50 || Math.abs(dy) > Math.abs(dx) / 1.5) return;
     if (dx < 0) viewer.nextPage();
     else viewer.previousPage();
   });
@@ -783,6 +821,7 @@ export function mountReader(root, { source, fileId }) {
     saveNow();
     clearTimeout(chromeTimer);
     resizeObserver.disconnect();
+    touchObserver.disconnect();
     document.removeEventListener('keydown', onKeydown);
     document.removeEventListener('fullscreenchange', onFullscreenChange);
     document.removeEventListener('visibilitychange', onVisibility);

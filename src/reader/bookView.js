@@ -148,7 +148,7 @@ export function createBookView({ host, book, onRelocate, onLink, onTap, onKey, o
     if (book.fixed) {
       return state.options.flow === 'paged'
         ? `${common}
-          html { height: ${H}px !important; overflow: hidden !important; }
+          html { height: ${H}px !important; overflow: hidden !important; touch-action: pan-y pinch-zoom; }
           body { width: ${W}px !important; height: ${H}px !important; margin: 0 !important; padding: 0 !important; display: flex; align-items: center; justify-content: center; }
           img.bw-page { max-width: ${W - 16}px !important; max-height: ${H - 16}px !important; display: block; }`
         : `${common}
@@ -159,7 +159,7 @@ export function createBookView({ host, book, onRelocate, onLink, onTap, onKey, o
     if (state.options.flow === 'paged') {
       return `${common}
         ${blocks}
-        html { height: ${H}px !important; overflow: hidden !important; }
+        html { height: ${H}px !important; overflow: hidden !important; touch-action: pan-y pinch-zoom; }
         body { box-sizing: content-box !important; width: ${contentW}px !important; height: ${contentH}px !important;
           min-width: 0 !important; max-width: none !important; min-height: 0 !important; max-height: none !important;
           margin: 0 !important; padding: ${padV}px ${padH}px !important; float: none !important; position: static !important;
@@ -228,9 +228,11 @@ export function createBookView({ host, book, onRelocate, onLink, onTap, onKey, o
     if (el && paged()) el.scrollLeft = state.page * state.geometry.W;
   }
 
+  let lastTop = -1;
   function emit() {
     if (!state.doc || state.loading) return;
     const el = scroller();
+    lastTop = el.scrollTop;
     const atTop = paged() ? state.page === 0 : el.scrollTop <= 1;
     const atBottom = paged() ? state.page >= state.pageCount - 1 : el.scrollTop + el.clientHeight >= el.scrollHeight - 2;
     onRelocate?.({
@@ -515,15 +517,28 @@ export function createBookView({ host, book, onRelocate, onLink, onTap, onKey, o
             x: event.touches[0].clientX,
             y: event.touches[0].clientY,
             t: performance.now(),
+            last: null,
             // Was the page already at its end / start when the finger went down?
             atBottom: el.scrollTop + el.clientHeight >= el.scrollHeight - 2,
             atTop: el.scrollTop <= 1,
           }
         : null;
     }, { passive: true });
+    doc.addEventListener('touchmove', (event) => {
+      if (touch && event.touches[0]) touch.last = { clientX: event.touches[0].clientX, clientY: event.touches[0].clientY };
+    }, { passive: true });
+    // Some phones end a drag with "touchcancel" (the browser took the gesture over) instead of "touchend": judge it
+    // by where the finger had got to. A drag that started at the very edge of the screen is the browser's own
+    // back/forward gesture, not a page turn.
+    doc.addEventListener('touchcancel', () => {
+      const edge = touch && (touch.x < 24 || touch.x > doc.documentElement.clientWidth - 24);
+      if (touch?.last && !edge) finishTouch(touch.last);
+      touch = null;
+    }, { passive: true });
     doc.addEventListener('touchend', (event) => {
-      if (!touch) return;
-      const end = event.changedTouches[0];
+      if (touch) finishTouch(event.changedTouches[0]);
+    }, { passive: true });
+    function finishTouch(end) {
       const dx = end.clientX - touch.x;
       const dy = end.clientY - touch.y;
       const quick = performance.now() - touch.t < 700;
@@ -536,18 +551,27 @@ export function createBookView({ host, book, onRelocate, onLink, onTap, onKey, o
         else if (firm && dy > 0 && started.atTop) pullEdge(-1);
         return;
       }
-      if (quick && Math.abs(dx) > 60 && Math.abs(dy) < 50) {
+      if (quick && Math.abs(dx) > 60 && Math.abs(dy) < 50 && Math.abs(dy) < Math.abs(dx) / 1.5) {
         if (dx < 0) next();
         else previous();
       }
-    }, { passive: true });
+    }
   }
+
+  // Some phones do not report every scroll of the frame (or report them late), and the place in the book is saved from
+  // those reports. So in the scroll layout the position is also looked at once a second while the page is visible.
+  const poll = setInterval(() => {
+    if (paged() || !state.doc || state.loading || document.visibilityState !== 'visible') return;
+    if (Math.abs(scroller().scrollTop - lastTop) > 1) emit();
+  }, 1000);
 
   return {
     open,
     next,
     previous,
     pullEdge,
+    /** Reads the position again and reports it (used just before the place is saved, e.g. when the tab is hidden). */
+    sync: () => emit(),
     relayout: () => relayout(),
     setOptions(partial) {
       // Read the position under the old layout (pages or scroll) before it changes.
@@ -577,6 +601,7 @@ export function createBookView({ host, book, onRelocate, onLink, onTap, onKey, o
       emit();
     },
     destroy() {
+      clearInterval(poll);
       state.generation++;
       state.chapter?.revoke();
       iframe.remove();

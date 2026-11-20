@@ -878,9 +878,19 @@ a:focus-visible {
 .reader[data-layout="continuous"] .edge-nav {
   display: none;
 }
+/* Touch screens: the buttons are one more way to turn pages (tapping a screen edge and swiping also work).
+   They show with the controls, so they are out of the way while reading. */
 @media (hover: none) {
   .edge-nav {
-    display: none;
+    width: 2.5rem;
+    height: 3.75rem;
+    opacity: 0.92;
+  }
+  .edge-nav-prev {
+    left: 0.375rem;
+  }
+  .edge-nav-next {
+    right: 0.375rem;
   }
 }
 
@@ -1056,6 +1066,22 @@ a:focus-visible {
 }
 .memo-bubble:hover {
   filter: brightness(1.18);
+}
+/* On a touch screen: docked to the top or bottom edge, clear of the phone's own selection menu */
+.memo-bubble[data-dock] {
+  left: 0;
+  right: 0;
+  top: auto;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 4.5rem);
+  width: max-content;
+  height: 2.75rem;
+  margin-inline: auto;
+  padding: 0 1.125rem 0 1rem;
+  font-size: 0.9375rem;
+}
+.memo-bubble[data-dock="top"] {
+  top: calc(env(safe-area-inset-top, 0px) + 3.75rem);
+  bottom: auto;
 }
 .memo-bubble:focus-visible {
   outline: 2px solid var(--accent);

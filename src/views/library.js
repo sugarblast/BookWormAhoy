@@ -7,7 +7,7 @@ import { connect, disconnect, ensureToken, getAuthStatus, onAuthChange, preloadG
 import { isDriveConfigured, isDropboxConfigured } from '../config.js';
 import { getAccount } from '../lib/drive.js';
 import { pickBooks, preloadPicker } from '../lib/picker.js';
-import { chooseFromDropbox, downloadFromDropbox, preloadDropbox } from '../lib/dropbox.js';
+import { chooseFromDropbox, downloadFromDropbox, isDropboxReady, preloadDropbox } from '../lib/dropbox.js';
 import { assertRoom } from '../lib/storage.js';
 import { detectFormat, formatLabel, supportedList, whyNotSupported } from '../lib/formats.js';
 import { resolveFormat } from '../lib/ebook/sniff.js';
@@ -460,9 +460,8 @@ export function mountLibrary(root, { restoreScroll = 0 } = {}) {
       // Each source's script is fetched only when someone reaches for that source, so it is
       // ready for the click (popups must open from a click) but untouched otherwise.
       onDriveIntent: () => warmGoogle(),
-      onDropboxIntent: () => {
-        if (isDropboxConfigured()) preloadDropbox().catch(() => {});
-      },
+      onDropboxIntent: () => (isDropboxConfigured() ? preloadDropbox() : Promise.resolve()),
+      isDropboxReady,
     });
   }
 

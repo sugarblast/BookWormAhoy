@@ -18,14 +18,24 @@ server, no database, no analytics and no cookies of its own.
 - **Reader**: single page, facing pages, or continuous scroll; page-turn
   animation; fit page / fit width / zoom; light, sepia and dark themes; a ribbon
   scrubber; a drawer with the PDF's own table of contents and a page thumbnail grid.
-- **Progress**: last page (or place in the text) per book, kept in IndexedDB.
+- **Phones and tablets**: tap the middle of the page to show or hide the controls (they hide
+  themselves after a few seconds while you read), tap the left or right edge, or swipe sideways, to turn
+  pages, or use the previous / next buttons that appear with the controls. A short note explains
+  this the first time a book is opened on a touch screen. When you have zoomed in past the screen, or
+  use continuous scroll, the browser keeps sideways drags for panning and edge taps do not turn pages.
+- **Progress**: last page (or place in the text) per book, kept in IndexedDB. It is written a moment
+  after every page turn (swipe, tap, button, key or slider), as you scroll, and again when the tab is
+  hidden or the page is left, so switching apps on a phone does not lose the place.
 - **Memos**: select text in any PDF or ebook and choose **Add memo** to write a note
   on that passage; it stays highlighted (click it to read, edit or delete the memo).
   The side drawer has a **Memos** tab listing the book's memos in reading order;
   choosing one turns to its page or chapter, flashes the passage and opens the memo.
   Memos are kept in IndexedDB next to reading progress, never leave the browser, and
   are deleted with the book (the removal question says how many). Comics (CBZ) have
-  no text to select, so they have no memos.
+  no text to select, so they have no memos. On touch screens the phone's own menu
+  (Copy, Look Up, ...) opens beside a selection and cannot be moved or hidden, so the **Add memo**
+  button is docked in a bar at the bottom of the screen (at the top when the selected text is low
+  on the screen) instead of floating next to the words.
 - **Footer**: links to the Privacy Policy and Terms of Service (new tab), a **Dev info** window (the developer's LinkedIn and GitHub links, and an **Other projects** section) and a **Donations** window (PayPal link, a Zelle QR code and a Venmo link). The links are plain links and the QR code is a local picture (`public/zelle-qr.png`); nothing is contacted until a link is clicked.
 
 ## Formats
@@ -138,6 +148,13 @@ Locally: put them in `.env.local` as `VITE_GOOGLE_DRIVE=on`, `VITE_GOOGLE_CLIENT
 
 Locally: `VITE_DROPBOX_APP_KEY=...` in `.env.local`. Leave it empty and the Dropbox tile is hidden.
 
+Phones and tablets only allow the Dropbox window to open straight from a tap, and only once Dropbox's
+script has loaded. On screens without a hover (touch screens) Bookworm therefore loads that script when
+the Add books window opens, so the first tap on the Dropbox tile works. If the tap comes before the
+script has arrived, the tile says "Getting Dropbox ready..." and then "Ready. Tap again to open
+Dropbox". On computers with a mouse the script is still loaded only when the tile is pointed at or
+focused.
+
 ### Privacy policy and terms
 
 `public/privacy.html` and `public/terms.html` are single-file pages, published with the site at
@@ -153,7 +170,8 @@ they stay on whatever host serves the site.
 `localStorage` (strictly necessary, never sent anywhere), so it shows no cookie banner. Google's and
 Dropbox's scripts can set their own cookies once you use them, and the app loads them only when you
 open a Google Drive or Add books entry point (or if you connected Drive before), never while you just browse
-the shelf. The policy has a "Cookies and Similar Technologies" section that says this. Keep it true:
+the shelf. (Dropbox's script is loaded when you point at or focus the Dropbox tile, or on a touch screen
+when the Add books window opens.) The policy has a "Cookies and Similar Technologies" section that says this. Keep it true:
 if you ever add analytics, ads, a font CDN or any other third-party script, update the policy and add
 a consent prompt first. (This is not legal advice; check the rules that apply to your visitors.)
 
@@ -297,7 +315,8 @@ you use often). Private or incognito windows have little room and forget everyth
 `+` `-` zoom · `0` reset fit · `t` contents drawer · `m` add a memo to the selected
 text (or open the memo list when nothing is selected) · `f` fullscreen · `Esc` close the
 memo window or the drawer.
-On touch screens: swipe to turn, tap to show or hide the controls.
+On touch screens: swipe sideways, or tap the left or right edge, to turn pages; tap the middle to show or
+hide the controls (previous / next buttons show with them).
 
 Ebooks use the same keys, plus `+` / `-` for text size (in a book these change the
 text size, not the zoom). In the scroll layout `←` `→` move between chapters.
@@ -343,8 +362,22 @@ Tested in headless Chromium with PDF.js, using stand-ins for Google:
   chapter, picture, list, table, link and footnote checked in the browser, plus the Markdown
   converter diffed against a reference implementation; HTMLZ, TXTZ, TCR, CBT and mislabelled files.
 - The production CSP is applied during those tests.
+- Phones, with real touch input sent to headless Chromium (taps, swipes and long presses go through the
+  browser's own gesture handling, not through simulated clicks): PDF swiping, edge taps, the
+  controls toggling and the previous / next buttons, zoomed and continuous layouts, place saved after every
+  kind of page turn and when the tab is hidden, EPUB swiping (including a swipe the browser cancels halfway
+  and one that starts at the very edge), scrolling layout with scroll events turned off, the docked Add
+  memo bar for PDFs and ebooks (selection near the top and the bottom, selection dropped while the
+  button is pressed, saving a memo), and Dropbox's first tap with a script that loads quickly, slowly
+  or not at all, with and without a mouse.
 
 Not verified yet (could not be done in the build environment):
+
+- **iPhone Safari and Chrome on iOS (and Android browsers).** The phone behaviour was tested
+  only in Chromium with emulated touch, because no WebKit was available. In particular untested:
+  the real iOS selection menu next to the docked Add memo bar, iOS swipe and edge gestures inside the
+  ebook frame, iOS pop-up rules for the Dropbox window, and the on-screen keyboard. If a phone problem
+  remains, note the browser, the book format (PDF or ebook) and what happened.
 
 - **MOBI and AZW3 on real files.** The test files were generated by my own writers from the
   public format descriptions (and cross-checked with KindleUnpack), not taken from real Kindle

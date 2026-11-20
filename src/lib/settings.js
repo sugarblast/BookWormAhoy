@@ -13,6 +13,7 @@ const DEFAULTS = {
   bookSize: 100, // text size in percent
   bookFamily: 'serif', // 'serif' | 'sans'
   bookSpacing: 'normal', // 'compact' | 'normal' | 'relaxed'
+  touchHint: false, // the one-time "how to turn pages on a touch screen" note has been shown
 };
 
 let cache = null;
