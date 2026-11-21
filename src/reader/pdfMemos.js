@@ -237,7 +237,7 @@ export function createPdfMemos({ container, viewerEl, getPageDiv, store, editor,
     clearTimeout(timer);
     if (destroyed || pointerDown || editor.isOpen) return;
     const selected = readSelection();
-    if (!selected) return bubble.pressing ? undefined : bubble.hide(); // a phone may drop the selection as the button is pressed
+    if (!selected) return bubble.pressing ? undefined : bubble.hideSoon(); // a phone may drop the selection as the button is pressed (or just after a long press)
     const { anchor } = selected;
     bubble.show(anchor, () => begin(selected.memo));
   }
@@ -270,6 +270,17 @@ export function createPdfMemos({ container, viewerEl, getPageDiv, store, editor,
     clearTimeout(timer);
     timer = setTimeout(evaluate, SETTLE_MS);
   };
+  // A phone does not always report a change of selection (and a selection made by a long press can be gone a moment
+  // later), so on touch screens the selection is also looked at a few times a second.
+  let seen = '';
+  const poll = setInterval(() => {
+    if (destroyed || editor.isOpen || document.visibilityState !== 'visible' || !matchMedia('(pointer: coarse)').matches) return;
+    const selection = document.getSelection();
+    const now = selection && !selection.isCollapsed ? selection.toString() : '';
+    if (now === seen) return;
+    seen = now;
+    schedule();
+  }, 400);
   const onPointerDown = (event) => {
     if (event.pointerType === 'mouse') pointerDown = event.button === 0;
     if (bubble.shown) swallowedAt = Date.now();
@@ -392,6 +403,7 @@ export function createPdfMemos({ container, viewerEl, getPageDiv, store, editor,
     destroy() {
       destroyed = true;
       clearTimeout(timer);
+      clearInterval(poll);
       cancelAnimationFrame(frame);
       container.removeEventListener('scroll', refreshSoon);
       container.removeEventListener('pointerdown', onPointerDown);

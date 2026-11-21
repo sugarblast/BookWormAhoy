@@ -18,6 +18,8 @@ import { createMemoStore } from '../lib/memos.js';
 import { createOutlineView } from './outline.js';
 import { createBookView } from './bookView.js';
 import { createBubble, createEditor, createMemoPanel } from './memoUi.js';
+import { createTouchFab } from './touchFab.js';
+import { createTapGuard } from './tapGuard.js';
 import { createBookMemos } from './bookMemos.js';
 
 const THEME_ICONS = { light: 'sun', sepia: 'tone', dark: 'moon' };
@@ -159,8 +161,8 @@ export function mountReader(root, { source, fileId }) {
   const progressText = h('span', { class: 'min-w-[3.5rem] whitespace-nowrap text-right text-sm tabular-nums text-muted' }, '0%');
   const bottombar = h('div', { class: 'chrome chrome-bottom', ...chromeHover }, chapterButton, scrub, progressText);
 
-  const prevButton = h('button', { class: 'chrome edge-nav edge-nav-prev', type: 'button', 'aria-label': 'Previous page', onclick: () => view?.previous() }, icon('chevronLeft', 'size-6'));
-  const nextButton = h('button', { class: 'chrome edge-nav edge-nav-next', type: 'button', 'aria-label': 'Next page', onclick: () => view?.next() }, icon('chevronRight', 'size-6'));
+  const prevButton = h('button', { class: 'chrome edge-nav edge-nav-prev', type: 'button', 'aria-label': 'Previous page', onclick: () => { view?.previous(); keepChrome(); } }, icon('chevronLeft', 'size-6'));
+  const nextButton = h('button', { class: 'chrome edge-nav edge-nav-next', type: 'button', 'aria-label': 'Next page', onclick: () => { view?.next(); keepChrome(); } }, icon('chevronRight', 'size-6'));
 
   const stage = h('div', { class: 'book-stage', id: 'bookStage', 'data-loading': 'true' });
   const overlay = h('div', { class: 'overlay' });
@@ -200,6 +202,8 @@ export function mountReader(root, { source, fileId }) {
   const memoStore = createMemoStore(bookId);
   const bubble = createBubble(ui);
   const editor = createEditor(ui);
+  const touchFab = createTouchFab(ui, { toggle: () => toggleChrome() });
+  const tapGuard = createTapGuard(ui);
   const memoPanel = createMemoPanel({
     host: memosPanel,
     describe: describeMemo,
@@ -598,6 +602,11 @@ export function mountReader(root, { source, fileId }) {
     chromeTimer = setTimeout(maybeHideChrome, 3200);
   }
 
+  /** The controls were just used: give them a few more seconds before they fade (does nothing while they are hidden). */
+  function keepChrome() {
+    if (ui.dataset.chrome === 'shown') showChrome();
+  }
+
   function maybeHideChrome() {
     const busy = hoveringChrome || panelOpen || ui.querySelector('.menu:not([hidden])') || !overlay.hidden;
     if (busy) {
@@ -611,7 +620,8 @@ export function mountReader(root, { source, fileId }) {
     if (event.pointerType === 'mouse') showChrome();
   });
 
-  function handleTap(zone) {
+  function handleTap(zone, point) {
+    if (point) tapGuard.handled(point.x, point.y); // a tap from the touch events: the click that follows it is not another tap
     if (bookMemos?.consumeTap()) return; // that click only dismissed a memo or the Add memo button
     if (panelOpen) {
       setPanel(false);
@@ -619,12 +629,14 @@ export function mountReader(root, { source, fileId }) {
     }
     if (zone === 'left') view?.previous();
     else if (zone === 'right') view?.next();
-    else if (matchMedia('(pointer: coarse)').matches) {
-      if (ui.dataset.chrome === 'shown') {
-        ui.dataset.chrome = 'hidden';
-        clearTimeout(chromeTimer);
-      } else showChrome();
-    }
+    else if (matchMedia('(pointer: coarse)').matches) toggleChrome();
+  }
+
+  function toggleChrome() {
+    if (ui.dataset.chrome === 'shown') {
+      ui.dataset.chrome = 'hidden';
+      clearTimeout(chromeTimer);
+    } else showChrome();
   }
 
   function toggleFullscreen() {
@@ -757,6 +769,8 @@ export function mountReader(root, { source, fileId }) {
     window.removeEventListener('pagehide', saveNow);
     bookMemos?.destroy();
     editor.destroy();
+    touchFab.destroy();
+    tapGuard.destroy();
     bubble.el.remove();
     view?.destroy();
     state.ebook?.destroy();

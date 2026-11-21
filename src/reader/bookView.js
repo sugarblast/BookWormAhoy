@@ -446,6 +446,15 @@ export function createBookView({ host, book, onRelocate, onLink, onTap, onKey, o
    * ---------------------------------------------------------------- */
 
   function bind(doc) {
+    // A tap on a phone is worked out from the touch events below, not from "click": iPhone Safari sends no click for a
+    // tap on plain text when the only listener is on the document, so a click-only tap did nothing there.
+    let touchTapAt = 0;
+    const zoneOf = (clientX) => {
+      const x = clientX / (doc.documentElement.clientWidth || 1);
+      if (paged() && x < 0.28) return 'left';
+      if (paged() && x > 0.72) return 'right';
+      return 'center';
+    };
     doc.addEventListener('click', (event) => {
       const link = event.target.closest?.('a[data-bw]');
       if (link) {
@@ -461,11 +470,8 @@ export function createBookView({ host, book, onRelocate, onLink, onTap, onKey, o
       }
       if (doc.getSelection()?.toString()) return; // the reader is selecting text
       if (event.target.closest?.('mark[data-memo]')) return; // a highlighted memo opens that memo instead (see bookMemos.js)
-      const width = doc.documentElement.clientWidth || 1;
-      const x = event.clientX / width;
-      if (paged() && x < 0.28) onTap?.('left');
-      else if (paged() && x > 0.72) onTap?.('right');
-      else onTap?.('center');
+      if (Date.now() - touchTapAt < 800) return; // the touch events already handled this tap
+      onTap?.(zoneOf(event.clientX));
     });
     doc.addEventListener('keydown', (event) => onKey?.(event));
     doc.addEventListener('pointermove', (event) => event.pointerType === 'mouse' && onActivity?.(), { passive: true });
@@ -521,6 +527,8 @@ export function createBookView({ host, book, onRelocate, onLink, onTap, onKey, o
             // Was the page already at its end / start when the finger went down?
             atBottom: el.scrollTop + el.clientHeight >= el.scrollHeight - 2,
             atTop: el.scrollTop <= 1,
+            target: event.target,
+            hadSelection: Boolean(doc.getSelection()?.toString()), // then this touch only dismisses the selection
           }
         : null;
     }, { passive: true });
@@ -532,18 +540,28 @@ export function createBookView({ host, book, onRelocate, onLink, onTap, onKey, o
     // back/forward gesture, not a page turn.
     doc.addEventListener('touchcancel', () => {
       const edge = touch && (touch.x < 24 || touch.x > doc.documentElement.clientWidth - 24);
-      if (touch?.last && !edge) finishTouch(touch.last);
+      if (touch?.last && !edge) finishTouch(touch.last, true);
       touch = null;
     }, { passive: true });
     doc.addEventListener('touchend', (event) => {
       if (touch) finishTouch(event.changedTouches[0]);
     }, { passive: true });
-    function finishTouch(end) {
+    function finishTouch(end, cancelled = false) {
       const dx = end.clientX - touch.x;
       const dy = end.clientY - touch.y;
-      const quick = performance.now() - touch.t < 700;
+      const elapsed = performance.now() - touch.t;
+      const quick = elapsed < 900;
       const started = touch;
       touch = null;
+      // A tap: the finger barely moved and was not held (a long press selects text)
+      if (!cancelled && Math.hypot(dx, dy) < 10 && elapsed < 500) {
+        if (started.hadSelection || doc.getSelection()?.toString()) return;
+        if (started.target?.closest?.('a[data-bw], mark[data-memo]')) return; // links and highlights act on the click that follows
+        touchTapAt = Date.now();
+        const where = iframe.getBoundingClientRect();
+        onTap?.(zoneOf(end.clientX), { x: where.left + end.clientX, y: where.top + end.clientY });
+        return;
+      }
       if (!paged()) {
         // Scroll layout: a firm pull past the end (or start) of the section moves on.
         const firm = Math.abs(dy) > 70 && Math.abs(dx) < Math.abs(dy) && !doc.getSelection()?.toString();
@@ -551,7 +569,7 @@ export function createBookView({ host, book, onRelocate, onLink, onTap, onKey, o
         else if (firm && dy > 0 && started.atTop) pullEdge(-1);
         return;
       }
-      if (quick && Math.abs(dx) > 60 && Math.abs(dy) < 50 && Math.abs(dy) < Math.abs(dx) / 1.5) {
+      if (quick && Math.abs(dx) > 50 && Math.abs(dy) < 70 && Math.abs(dy) < Math.abs(dx) / 1.3) {
         if (dx < 0) next();
         else previous();
       }

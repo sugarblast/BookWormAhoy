@@ -40,16 +40,46 @@ function placeBeside(el, rect, gap) {
 export function createBubble(host) {
   let press = null;
   let pressedAt = 0;
+  let touching = false;
+  let firedAt = 0;
+  const fire = () => {
+    firedAt = Date.now();
+    press?.();
+  };
   const el = h('button', { class: 'memo-bubble', type: 'button', hidden: true, 'aria-label': 'Add a memo to the selected text' }, icon('memo', 'size-4'), h('span', null, 'Add memo'));
-  // A press must not take the selection away (a mouse down or, on iPhone, the tap's emulated mouse down would).
+  // A mouse press must not take the selection away.
   for (const type of ['pointerdown', 'mousedown']) {
     el.addEventListener(type, (event) => {
+      if (event.pointerType === 'touch') return;
       event.preventDefault();
       pressedAt = Date.now();
     });
   }
-  el.addEventListener('touchstart', () => (pressedAt = Date.now()), { passive: true });
-  el.addEventListener('click', () => press?.());
+  // A finger: handled from the touch events themselves. Cancelling touchstart is what keeps a phone from dropping the
+  // selection when the button is pressed, and it stops the browser's own click, so the memo is added on touchend
+  // (the selection was already copied when the button appeared). The click handler below is for keyboards and
+  // screen readers, which send a click without touches.
+  el.addEventListener('touchstart', (event) => {
+    event.preventDefault();
+    touching = true;
+    pressedAt = Date.now();
+  }, { passive: false });
+  el.addEventListener('touchend', (event) => {
+    event.preventDefault();
+    touching = false;
+    pressedAt = Date.now();
+    const point = event.changedTouches[0];
+    const box = el.getBoundingClientRect();
+    const slack = 12;
+    if (point && point.clientX >= box.left - slack && point.clientX <= box.right + slack && point.clientY >= box.top - slack && point.clientY <= box.bottom + slack) fire();
+  }, { passive: false });
+  el.addEventListener('touchcancel', () => {
+    touching = false;
+    pressedAt = Date.now();
+  }, { passive: true });
+  el.addEventListener('click', () => {
+    if (Date.now() - firedAt > 700) fire();
+  });
   host.append(el);
 
   function dock(rect) {
@@ -62,6 +92,18 @@ export function createBubble(host) {
     el.style.top = '';
   }
 
+  let lingerTimer = 0;
+  function stopLinger() {
+    clearTimeout(lingerTimer);
+    lingerTimer = 0;
+  }
+  function hideNow() {
+    stopLinger();
+    el.hidden = true;
+    delete el.dataset.dock;
+    press = null;
+  }
+
   return {
     el,
     get shown() {
@@ -69,9 +111,10 @@ export function createBubble(host) {
     },
     /** True while the button is being pressed: the phone may drop the selection just then, and the button must stay. */
     get pressing() {
-      return Date.now() - pressedAt < 900;
+      return touching || Date.now() - pressedAt < 900;
     },
     show(rect, onPress) {
+      stopLinger();
       press = onPress;
       el.hidden = false;
       if (isTouch()) dock(rect);
@@ -80,10 +123,16 @@ export function createBubble(host) {
         placeBeside(el, rect, 8);
       }
     },
-    hide() {
-      el.hidden = true;
-      delete el.dataset.dock;
-      press = null;
+    hide: hideNow,
+    /** The selection is gone. A phone sometimes drops one a moment after a long press, so there the button stays a little while. */
+    hideSoon() {
+      if (!isTouch() || el.hidden) return hideNow();
+      if (lingerTimer) return;
+      lingerTimer = setTimeout(() => {
+        lingerTimer = 0;
+        if (touching || Date.now() - pressedAt < 900) return;
+        hideNow();
+      }, 1600);
     },
   };
 }
