@@ -18,10 +18,12 @@ server, no database, no analytics and no cookies of its own.
 - **Reader**: single page, facing pages, or continuous scroll; page-turn
   animation; fit page / fit width / zoom; light, sepia and dark themes; a ribbon
   scrubber; a drawer with the PDF's own table of contents and a page thumbnail grid.
-- **Phones and tablets**: tap the middle of the page to show or hide the controls (they hide
-  themselves after a few seconds while you read), tap the left or right edge, or swipe sideways, to turn
-  pages, or use the previous / next buttons that appear with the controls. A short note explains
-  this the first time a book is opened on a touch screen. When you have zoomed in past the screen, or
+- **Phones and tablets**: a small round **controls button** in the bottom-right corner never fades: tap it
+  to show or hide the controls (it moves above the bottom bar while they are shown). The controls also come
+  back with a tap on the middle of the page, and fade again after a few seconds (using a page button gives
+  them a few more). Tap the left or right edge, or swipe sideways, to turn pages, or use the previous / next
+  buttons that appear with the controls. A short note explains this the first time a book is opened on a
+  touch screen. When you have zoomed in past the screen, or
   use continuous scroll, the browser keeps sideways drags for panning and edge taps do not turn pages.
 - **Progress**: last page (or place in the text) per book, kept in IndexedDB. It is written a moment
   after every page turn (swipe, tap, button, key or slider), as you scroll, and again when the tab is
@@ -35,7 +37,8 @@ server, no database, no analytics and no cookies of its own.
   no text to select, so they have no memos. On touch screens the phone's own menu
   (Copy, Look Up, ...) opens beside a selection and cannot be moved or hidden, so the **Add memo**
   button is docked in a bar at the bottom of the screen (at the top when the selected text is low
-  on the screen) instead of floating next to the words.
+  on the screen) instead of floating next to the words. It stays on screen for a moment if the phone drops the
+  selection right after a long press, and tapping a highlight opens its memo.
 - **Footer**: links to the Privacy Policy and Terms of Service (new tab), a **Dev info** window (the developer's LinkedIn and GitHub links, and an **Other projects** section) and a **Donations** window (PayPal link, a Zelle QR code and a Venmo link). The links are plain links and the QR code is a local picture (`public/zelle-qr.png`); nothing is contacted until a link is clicked.
 
 ## Formats
@@ -265,6 +268,8 @@ src/
     bookView.js             shows one chapter at a time in a sandboxed frame, as pages or scroll
     outline.js              table of contents tree
     memoUi.js               the Add memo button, the memo window and the drawer list (shared)
+    touchFab.js             the round controls button that stays on screen on touch screens
+    tapGuard.js             swallows the click a browser sends after a tap that was already acted on
     bookMemos.js            memos in ebooks: selection, highlights in each chapter, jumping to one
     pdfMemos.js             memos in PDFs: line rectangles stored as fractions of the page, highlight layer
     thumbnails.js           lazy page thumbnail grid
@@ -366,9 +371,11 @@ Tested in headless Chromium with PDF.js, using stand-ins for Google:
   browser's own gesture handling, not through simulated clicks): PDF swiping, edge taps, the
   controls toggling and the previous / next buttons, zoomed and continuous layouts, place saved after every
   kind of page turn and when the tab is hidden, EPUB swiping (including a swipe the browser cancels halfway
-  and one that starts at the very edge), scrolling layout with scroll events turned off, the docked Add
-  memo bar for PDFs and ebooks (selection near the top and the bottom, selection dropped while the
-  button is pressed, saving a memo), and Dropbox's first tap with a script that loads quickly, slowly
+  and one that starts at the very edge), a phone that sends no click for a tap on plain content (as iPhone
+  Safari does), the corner controls button in both readers, scrolling layout with scroll events turned off,
+  the docked Add memo bar for PDFs and ebooks (selection near the top and the bottom, selection dropped while
+  the button is pressed or just after a long press, selection events not delivered at all, saving a memo,
+  tapping a highlight), and Dropbox's first tap with a script that loads quickly, slowly
   or not at all, with and without a mouse.
 
 Not verified yet (could not be done in the build environment):

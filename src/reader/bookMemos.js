@@ -29,6 +29,23 @@ export function createBookMemos({ stage, store, editor, bubble, notify }) {
 
   const frame = () => stage.querySelector('iframe');
 
+  const schedule = () => {
+    clearTimeout(timer);
+    timer = setTimeout(evaluate, SETTLE_MS);
+  };
+
+  // A phone does not always report a change of selection from inside the frame (and a selection that was made by a
+  // long press can be gone a moment later), so on touch screens the selection is also looked at a few times a second.
+  let seen = '';
+  const poll = setInterval(() => {
+    if (!doc || editor.isOpen || document.visibilityState !== 'visible' || !matchMedia('(pointer: coarse)').matches) return;
+    const selection = doc.getSelection();
+    const now = selection && !selection.isCollapsed ? selection.toString() : '';
+    if (now === seen) return;
+    seen = now;
+    schedule();
+  }, 400);
+
   /* ---------------------------------------------------------------- *
    * Rectangles (the frame's own coordinates become the page's)
    * ---------------------------------------------------------------- */
@@ -99,10 +116,6 @@ export function createBookMemos({ stage, store, editor, bubble, notify }) {
     editor.requestClose();
     sync();
 
-    const schedule = () => {
-      clearTimeout(timer);
-      timer = setTimeout(evaluate, SETTLE_MS);
-    };
     doc.addEventListener('selectionchange', schedule);
     doc.addEventListener('pointerdown', (event) => {
       if (event.pointerType === 'mouse') pointerDown = event.button === 0;
@@ -118,9 +131,30 @@ export function createBookMemos({ stage, store, editor, bubble, notify }) {
     doc.addEventListener('pointermove', (event) => {
       if (pointerDown && event.buttons === 0) pointerDown = false; // the button was let go outside the frame
     }, { passive: true });
+    // A tap on a highlight opens its memo. It is worked out from the touch events as well as from "click", because a
+    // phone does not always send a click for a tap on text (the click that follows a tap handled here is ignored).
+    let markTouch = null;
+    let markTapAt = 0;
+    doc.addEventListener('touchstart', (event) => {
+      const touch = event.touches.length === 1 ? event.touches[0] : null;
+      markTouch = touch
+        ? { x: touch.clientX, y: touch.clientY, t: performance.now(), mark: event.target.closest?.('mark[data-memo]'), link: event.target.closest?.('a[data-bw]'), hadSelection: Boolean(doc.getSelection()?.toString()) }
+        : null;
+    }, { passive: true });
+    doc.addEventListener('touchcancel', () => (markTouch = null), { passive: true });
+    doc.addEventListener('touchend', (event) => {
+      const start = markTouch;
+      markTouch = null;
+      const end = event.changedTouches[0];
+      if (!start?.mark || start.link || start.hadSelection || !end || doc.getSelection()?.toString()) return;
+      if (Math.hypot(end.clientX - start.x, end.clientY - start.y) > 10 || performance.now() - start.t > 500) return;
+      markTapAt = Date.now();
+      open(start.mark.dataset.memo);
+    }, { passive: true });
     doc.addEventListener('click', (event) => {
       if (doc.getSelection()?.toString()) return; // the reader is selecting text, not asking for a memo
       if (event.target.closest?.('a[data-bw]')) return; // links keep working inside highlights
+      if (Date.now() - markTapAt < 800) return; // the touch events already opened it
       const mark = event.target.closest?.('mark[data-memo]');
       if (mark) open(mark.dataset.memo);
     });
@@ -161,7 +195,7 @@ export function createBookMemos({ stage, store, editor, bubble, notify }) {
     clearTimeout(timer);
     if (!doc || pointerDown || editor.isOpen) return;
     const selected = readSelection();
-    if (!selected) return bubble.pressing ? undefined : bubble.hide(); // a phone may drop the selection as the button is pressed
+    if (!selected) return bubble.pressing ? undefined : bubble.hideSoon(); // a phone may drop the selection as the button is pressed (or just after a long press)
     bubble.show(inPage(selected.rects[selected.rects.length - 1]), () => begin(selected.memo));
   }
 
@@ -258,6 +292,7 @@ export function createBookMemos({ stage, store, editor, bubble, notify }) {
     },
     destroy() {
       clearTimeout(timer);
+      clearInterval(poll);
       doc = null;
       bubble.hide();
     },

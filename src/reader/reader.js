@@ -20,6 +20,8 @@ import { createMemoStore } from '../lib/memos.js';
 import { createOutlineView } from './outline.js';
 import { createThumbnails } from './thumbnails.js';
 import { createBubble, createEditor, createMemoPanel } from './memoUi.js';
+import { createTouchFab } from './touchFab.js';
+import { createTapGuard } from './tapGuard.js';
 import { createPdfMemos } from './pdfMemos.js';
 
 const LAYOUTS = [
@@ -159,8 +161,8 @@ export function mountReader(root, { source, fileId }) {
   const pageTotal = h('span', { class: 'whitespace-nowrap text-sm tabular-nums text-muted' }, '/ 1');
   const bottombar = h('div', { class: 'chrome chrome-bottom', ...chromeHover }, chapterButton, scrub, h('div', { class: 'flex items-center gap-2' }, pageInput, pageTotal));
 
-  const prevButton = h('button', { class: 'chrome edge-nav edge-nav-prev', type: 'button', 'aria-label': 'Previous page', onclick: () => viewer?.previousPage() }, icon('chevronLeft', 'size-6'));
-  const nextButton = h('button', { class: 'chrome edge-nav edge-nav-next', type: 'button', 'aria-label': 'Next page', onclick: () => viewer?.nextPage() }, icon('chevronRight', 'size-6'));
+  const prevButton = h('button', { class: 'chrome edge-nav edge-nav-prev', type: 'button', 'aria-label': 'Previous page', onclick: () => { viewer?.previousPage(); keepChrome(); } }, icon('chevronLeft', 'size-6'));
+  const nextButton = h('button', { class: 'chrome edge-nav edge-nav-next', type: 'button', 'aria-label': 'Next page', onclick: () => { viewer?.nextPage(); keepChrome(); } }, icon('chevronRight', 'size-6'));
 
   const container = h('div', { class: 'viewer-container', id: 'viewerContainer', tabindex: '0', 'aria-label': 'Book pages' });
   const viewerEl = h('div', { class: 'pdfViewer', id: 'viewer' });
@@ -207,6 +209,8 @@ export function mountReader(root, { source, fileId }) {
   const memoStore = createMemoStore(bookId);
   const bubble = createBubble(ui);
   const editor = createEditor(ui);
+  const touchFab = createTouchFab(ui, { toggle: () => toggleChrome() });
+  const tapGuard = createTapGuard(ui);
   const memoPanel = createMemoPanel({
     host: memosPanel,
     describe: describeMemo,
@@ -648,6 +652,11 @@ export function mountReader(root, { source, fileId }) {
     chromeTimer = setTimeout(maybeHideChrome, 3200);
   }
 
+  /** The controls were just used: give them a few more seconds before they fade (does nothing while they are hidden). */
+  function keepChrome() {
+    if (ui.dataset.chrome === 'shown') showChrome();
+  }
+
   function maybeHideChrome() {
     const busy = hoveringChrome || ui.querySelector('.menu') || document.activeElement === pageInput || !overlay.hidden;
     if (busy) {
@@ -691,34 +700,41 @@ export function mountReader(root, { source, fileId }) {
     } else showChrome();
   }
 
-  container.addEventListener('click', (event) => {
-    if (!isTouch()) return;
-    if (pdfMemos?.consumeTap()) return; // that tap only dismissed the Add memo button or a memo window
-    if (pdfMemos?.memoAt(event)) return; // a tap on a highlight opens its memo (see pdfMemos.js)
+  // Taps and swipes are worked out from pointer events, not from "click": a phone does not always send a click for a
+  // tap on plain content (iPhone Safari does not, when the only listener is high up in the page).
+  let gesture = null;
+  container.addEventListener('pointerdown', (event) => {
+    gesture = event.pointerType === 'touch' && event.isPrimary
+      ? { x: event.clientX, y: event.clientY, t: performance.now(), hadSelection: !document.getSelection()?.isCollapsed }
+      : null;
+  });
+  container.addEventListener('pointercancel', () => (gesture = null));
+  container.addEventListener('pointerup', (event) => {
+    const start = gesture;
+    gesture = null;
+    if (!start) return;
+    const dx = event.clientX - start.x;
+    const dy = event.clientY - start.y;
+    const elapsed = performance.now() - start.t;
+    if (Math.hypot(dx, dy) < 10 && elapsed < 500) return tapAt(event, start);
+    if (!canTurnByTouch()) return;
+    if (elapsed > 900 || Math.abs(dx) < 50 || Math.abs(dy) > 70 || Math.abs(dy) > Math.abs(dx) / 1.3) return;
+    if (dx < 0) viewer.nextPage();
+    else viewer.previousPage();
+  });
+
+  function tapAt(event, start) {
+    if (pdfMemos?.memoAt(event)) return; // a tap on a highlight opens its memo (the click that follows does it, see pdfMemos.js)
     if (event.target.closest?.('a, button, input, textarea')) return; // links in the PDF keep working
-    if (!document.getSelection()?.isCollapsed) return; // the reader is selecting text
+    tapGuard.handled(event.clientX, event.clientY); // the click that follows this tap is not another tap
+    if (pdfMemos?.consumeTap()) return; // that tap only dismissed the Add memo button or a memo window
+    if (start.hadSelection || !document.getSelection()?.isCollapsed) return; // that tap only dismissed a selection
     const box = container.getBoundingClientRect();
     const x = (event.clientX - box.left) / (box.width || 1);
     if (canTurnByTouch() && x < 0.25) viewer.previousPage();
     else if (canTurnByTouch() && x > 0.75) viewer.nextPage();
     else toggleChrome();
-  });
-
-  let swipe = null;
-  container.addEventListener('pointerdown', (event) => {
-    swipe = event.pointerType === 'touch' && event.isPrimary ? { x: event.clientX, y: event.clientY, t: performance.now() } : null;
-  });
-  container.addEventListener('pointercancel', () => (swipe = null));
-  container.addEventListener('pointerup', (event) => {
-    if (!swipe || !canTurnByTouch()) return;
-    const dx = event.clientX - swipe.x;
-    const dy = event.clientY - swipe.y;
-    const dt = performance.now() - swipe.t;
-    swipe = null;
-    if (dt > 700 || Math.abs(dx) < 60 || Math.abs(dy) > 50 || Math.abs(dy) > Math.abs(dx) / 1.5) return;
-    if (dx < 0) viewer.nextPage();
-    else viewer.previousPage();
-  });
+  }
 
   function toggleFullscreen() {
     if (document.fullscreenElement) document.exitFullscreen?.();
@@ -829,6 +845,8 @@ export function mountReader(root, { source, fileId }) {
     thumbs?.destroy();
     pdfMemos?.destroy();
     editor.destroy();
+    touchFab.destroy();
+    tapGuard.destroy();
     bubble.el.remove();
     try {
       viewer?.cleanup();

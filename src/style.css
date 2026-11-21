@@ -298,6 +298,15 @@ a:focus-visible {
   background: #8f2d2d;
   color: #fff;
 }
+/* On a touch screen a message sits above the reader's corner button and never catches a tap meant for something under it */
+@media (pointer: coarse) {
+  #toasts {
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 4.5rem);
+  }
+  .toast {
+    pointer-events: none;
+  }
+}
 
 /* "Add books" window and the storage bar */
 .sheet {
@@ -875,6 +884,46 @@ a:focus-visible {
   opacity: 0;
   pointer-events: none;
 }
+/* Touch screens: a small button that never fades and shows or hides the controls (see reader/touchFab.js).
+   It sits above the bottom bar while the controls are shown. */
+.touch-fab {
+  display: none;
+}
+@media (pointer: coarse) {
+  .touch-fab {
+    position: absolute;
+    right: 0.75rem;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 0.75rem);
+    z-index: 21;
+    display: grid;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: color-mix(in oklab, var(--bg) 78%, transparent);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    color: var(--ink);
+    opacity: 0.62;
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    transition: opacity 0.2s ease, bottom 0.22s ease;
+  }
+  .reader[data-chrome="shown"] .touch-fab {
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 4rem);
+    opacity: 1;
+  }
+  .touch-fab-close,
+  .reader[data-chrome="shown"] .touch-fab-open {
+    display: none;
+  }
+  .reader[data-chrome="shown"] .touch-fab-close {
+    display: grid;
+  }
+}
+
 .reader[data-layout="continuous"] .edge-nav {
   display: none;
 }
