@@ -21,6 +21,9 @@ import { db } from '../lib/db.js';
 import { fractionRead, isStarted, loadAllProgress } from '../lib/progress.js';
 import { forgetCover, requestCover } from '../lib/covers.js';
 import { countMemos, deleteMemosOf } from '../lib/memos.js';
+import { byName, cleanName, createFolder, deleteFolder, emptyFolders, findFolder, folderOf, forgetBook, loadFolders, moveBook, nameProblem, renameFolder, saveFolders } from '../lib/folders.js';
+import { confirmDialog, promptDialog } from './dialogs.js';
+import { openMoveDialog } from './moveDialog.js';
 
 // The logo ships in public/; BASE_URL keeps the path right on any host or sub-path.
 const LOGO_URL = `${import.meta.env.BASE_URL}logo.webp`;
@@ -28,6 +31,11 @@ const LOGO_URL = `${import.meta.env.BASE_URL}logo.webp`;
 const CLOTH = ['#23594a', '#26364f', '#6b2a2f', '#8a6a24', '#44505c', '#4b3556', '#1f5f66', '#5a4632'];
 const clothFor = (book) => CLOTH[hashString(book.id) % CLOTH.length];
 const THEME_ICONS = { light: 'sun', sepia: 'tone', dark: 'moon' };
+// What a book carries while it is dragged onto a folder (see folderItem).
+const BOOK_DRAG = 'application/x-bookworm-book';
+const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
+// A message for the next shelf screen (leaving a folder it was deleted from clears the toasts of the old one).
+let carryToast = null;
 const SORTS = [
   ['recent', 'Recently read'],
   ['title', 'Title A to Z'],
@@ -138,12 +146,15 @@ function createCoverLoader(onAuthError) {
  * View
  * ------------------------------------------------------------------ */
 
-export function mountLibrary(root, { restoreScroll = 0 } = {}) {
+export function mountLibrary(root, { restoreScroll = 0, folderId = null } = {}) {
   const state = {
     ready: false,
     drive: [],
     local: [],
     progress: new Map(),
+    folders: emptyFolders(),
+    // null = the main shelf, otherwise the id of the folder being shown (#/folder/<id>)
+    folderId: folderId == null ? null : String(folderId),
     query: '',
     sort: settings.get('sort'),
     authProblem: false,
@@ -354,18 +365,29 @@ export function mountLibrary(root, { restoreScroll = 0 } = {}) {
   }
 
   async function init() {
-    const [progress, , saved] = await Promise.all([
+    const [progress, , saved, folders] = await Promise.all([
       loadAllProgress(),
       readLocal(),
       db.get('meta', 'driveBooks').catch(() => null),
+      loadFolders(),
     ]);
     if (destroyed) return;
+    state.folders = folders;
+    // A link to a folder that no longer exists (deleted, or from another browser) goes to the main shelf.
+    if (state.folderId !== null && !findFolder(state.folders, state.folderId)) {
+      location.replace('#/');
+      return;
+    }
     // While Google Drive is switched off its books stay saved but out of sight; they return when it is on.
     const driveOn = isDriveConfigured();
     state.progress = driveOn ? progress : new Map([...progress].filter(([id]) => !id.startsWith('drive:')));
     state.drive = driveOn ? (saved?.files ?? []).map(driveBook) : [];
     state.ready = true;
     render();
+    if (carryToast) {
+      toast(carryToast);
+      carryToast = null;
+    }
     db.delete('meta', 'driveList').catch(() => {}); // cache from the old "list the whole Drive" design
     // Google's scripts are loaded only for people who already connected Drive, or once they
     // open a Google Drive entry point (see warmGoogle). Browsing the shelf contacts no one.
@@ -418,6 +440,7 @@ export function mountLibrary(root, { restoreScroll = 0 } = {}) {
       for (const file of files) shelf.set(file.id, driveBook(file));
       state.drive = [...shelf.values()];
       await saveDriveBooks();
+      await placeInOpenFolder(files.map((file) => `drive:${file.id}`));
       render();
       const added = shelf.size - before;
       toast(added ? `Added ${added === 1 ? '1 book' : `${added} books`} from Google Drive.` : 'Those books are already on your shelf.');
@@ -442,7 +465,17 @@ export function mountLibrary(root, { restoreScroll = 0 } = {}) {
   }
 
   async function doDisconnect({ revoke = false } = {}) {
-    if (revoke && !window.confirm('Cancel Bookworm\'s access to your Google account? Your books stay on the shelf, but you will have to pick the Drive files again.')) return;
+    if (
+      revoke &&
+      !(await confirmDialog({
+        title: 'Cancel Bookworm’s access?',
+        lines: ['Bookworm will stop having access to your Google account. Your books stay on the shelf, but you will have to pick the Drive files again.'],
+        confirmLabel: 'Revoke access',
+        cancelLabel: 'Keep access',
+        danger: true,
+      }))
+    )
+      return;
     await disconnect({ revoke });
     state.account = null;
     state.authProblem = false;
@@ -468,9 +501,11 @@ export function mountLibrary(root, { restoreScroll = 0 } = {}) {
   /** Copies books into this browser's storage, refusing any that clearly will not fit. */
   async function storeFiles(entries, origin) {
     let added = 0;
+    const ids = [];
     for (const { name, size, blob } of entries) {
       try {
-        await saveBook({ name, size, blob, origin });
+        const saved = await saveBook({ name, size, blob, origin });
+        ids.push(saved.id);
         added++;
       } catch (error) {
         if (error?.stage === 'format') toast(`${name}: ${error.message}`, { kind: 'error', timeout: 9000 });
@@ -478,6 +513,7 @@ export function mountLibrary(root, { restoreScroll = 0 } = {}) {
       }
     }
     if (added) {
+      await placeInOpenFolder(ids);
       await readLocal();
       if (!destroyed) render();
     }
@@ -552,29 +588,158 @@ export function mountLibrary(root, { restoreScroll = 0 } = {}) {
   }
 
   /** A sentence for the removal question when the book has memos, since those go with it. */
-  const memoWarning = (count) => (count ? ` Its ${count === 1 ? '1 memo' : `${count} memos`} will be deleted too.` : '');
+  const memoWarning = (count) => (count ? `Its ${count === 1 ? '1 memo' : `${count} memos`} will be deleted too.` : '');
 
   async function removeLocal(book) {
     const memos = await countMemos(book.id);
-    const ok = window.confirm(`Remove "${book.title}" from this browser? ${book.origin === 'dropbox' ? 'The original stays in your Dropbox.' : book.origin === 'shared' ? 'Your friend keeps their own copy.' : 'The original file on your device is not touched.'}${memoWarning(memos)}`);
-    if (!ok) return;
+    const ok = await confirmDialog({
+      title: 'Remove this book?',
+      subject: book.title,
+      lines: [
+        'It will be removed from this browser.',
+        book.origin === 'dropbox' ? 'The original stays in your Dropbox.' : book.origin === 'shared' ? 'Your friend keeps their own copy.' : 'The original file on your device is not touched.',
+        memoWarning(memos),
+      ],
+      confirmLabel: 'Remove book',
+      cancelLabel: 'Keep it',
+      danger: true,
+    });
+    if (!ok || destroyed) return;
     await Promise.allSettled([db.delete('files', book.fileId), db.delete('progress', book.id), forgetCover(book.id), deleteMemosOf(book.id)]);
     state.progress.delete(book.id);
     bookCache.delete(book.id);
+    await forgetPlace(book.id);
     await readLocal();
     if (!destroyed) render();
   }
 
   async function removeDrive(book) {
     const memos = await countMemos(book.id);
-    const ok = window.confirm(`Take "${book.title}" off your shelf? The file stays in your Google Drive.${memoWarning(memos)}`);
-    if (!ok) return;
+    const ok = await confirmDialog({
+      title: 'Take this book off your shelf?',
+      subject: book.title,
+      lines: ['The file stays in your Google Drive.', memoWarning(memos)],
+      confirmLabel: 'Take off shelf',
+      cancelLabel: 'Keep it',
+      danger: true,
+    });
+    if (!ok || destroyed) return;
     await Promise.allSettled([db.delete('progress', book.id), forgetCover(book.id), deleteMemosOf(book.id)]);
     state.progress.delete(book.id);
     bookCache.delete(book.id);
     state.drive = state.drive.filter((item) => item.id !== book.id);
     await saveDriveBooks();
+    await forgetPlace(book.id);
     if (!destroyed) render();
+  }
+
+  /* ---- folders ---- */
+
+  async function persistFolders() {
+    try {
+      await saveFolders(state.folders);
+    } catch {
+      toast('Could not save your folders. Your browser may be out of space.', { kind: 'error' });
+    }
+  }
+
+  /** A removed book leaves its folder too. */
+  async function forgetPlace(bookId) {
+    if (!state.folders.placed[bookId]) return;
+    forgetBook(state.folders, bookId);
+    await persistFolders();
+  }
+
+  /** Books added while a folder is open go into it. */
+  async function placeInOpenFolder(ids) {
+    if (state.folderId === null || !ids.length || !findFolder(state.folders, state.folderId)) return;
+    for (const id of ids) moveBook(state.folders, id, state.folderId);
+    await persistFolders();
+  }
+
+  const booksIn = (folderId) => allBooks().filter((book) => folderOf(state.folders, book.id)?.id === folderId);
+
+  async function newFolderFlow() {
+    const name = await promptDialog({ title: 'New folder', label: 'Folder name', confirmLabel: 'Create folder', validate: (text) => nameProblem(state.folders, text) });
+    if (name === null || destroyed) return;
+    const folder = createFolder(state.folders, name);
+    await persistFolders();
+    render();
+    toast(`Created the folder “${folder.name}”.`);
+  }
+
+  async function renameFolderFlow(folder) {
+    const name = await promptDialog({ title: 'Rename folder', label: 'Folder name', value: folder.name, confirmLabel: 'Save', validate: (text) => nameProblem(state.folders, text, folder.id) });
+    if (name === null || destroyed || cleanName(name) === folder.name) return;
+    renameFolder(state.folders, folder.id, name);
+    await persistFolders();
+    render();
+  }
+
+  async function deleteFolderFlow(folder) {
+    const count = booksIn(folder.id).length;
+    const ok = await confirmDialog({
+      title: 'Delete this folder?',
+      subject: folder.name,
+      lines: [count ? `${plural(count, 'book')} will go back to your main shelf. No books are removed.` : 'It is empty. No books are removed.'],
+      confirmLabel: 'Delete folder',
+      cancelLabel: 'Keep it',
+      danger: true,
+    });
+    if (!ok || destroyed) return;
+    deleteFolder(state.folders, folder.id);
+    await persistFolders();
+    carryToast = `Deleted the folder “${folder.name}”.`;
+    if (state.folderId === folder.id) {
+      location.hash = '#/'; // the screen changes, and the new one shows the message
+    } else {
+      render();
+      toast(carryToast);
+      carryToast = null;
+    }
+  }
+
+  async function moveToFolder(book, folderId) {
+    moveBook(state.folders, book.id, folderId);
+    await persistFolders();
+    render();
+    const folder = findFolder(state.folders, folderId);
+    toast(folder ? `Moved “${book.title}” to “${folder.name}”.` : `Moved “${book.title}” to the main shelf.`);
+  }
+
+  function openMove(book) {
+    openMoveDialog({
+      book,
+      data: state.folders,
+      currentId: folderOf(state.folders, book.id)?.id ?? null,
+      nameProblem: (text) => nameProblem(state.folders, text),
+      onMove: (folderId) => moveToFolder(book, folderId),
+      onCreate: async (name) => {
+        const folder = createFolder(state.folders, name);
+        await moveToFolder(book, folder.id);
+      },
+    });
+  }
+
+  /** Dragging a book onto a folder tile (or onto "Library" while a folder is open) moves it. */
+  function dropTarget(el, folderId) {
+    const accepts = (event) => [...(event.dataTransfer?.types ?? [])].includes(BOOK_DRAG);
+    el.addEventListener('dragover', (event) => {
+      if (!accepts(event)) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'move';
+      el.dataset.drop = 'true';
+    });
+    el.addEventListener('dragleave', (event) => {
+      if (!el.contains(event.relatedTarget)) delete el.dataset.drop;
+    });
+    el.addEventListener('drop', (event) => {
+      if (!accepts(event)) return;
+      event.preventDefault();
+      delete el.dataset.drop;
+      const book = allBooks().find((item) => item.id === event.dataTransfer.getData(BOOK_DRAG));
+      if (book && (folderOf(state.folders, book.id)?.id ?? null) !== folderId) moveToFolder(book, folderId);
+    });
   }
 
   /* ---- rendering ---- */
@@ -583,9 +748,28 @@ export function mountLibrary(root, { restoreScroll = 0 } = {}) {
     return [...state.local, ...state.drive];
   }
 
+  /**
+   * The books for the screen being shown: the main shelf has the books that are in no folder; a folder has its own.
+   * Searching on the main shelf looks through every folder too, so nothing is hard to find.
+   */
+  function booksHere() {
+    return allBooks().filter((book) => {
+      const folder = folderOf(state.folders, book.id);
+      if (state.folderId !== null) return folder?.id === state.folderId;
+      return state.query ? true : !folder;
+    });
+  }
+
+  /** Folder tiles for the main shelf (none inside a folder; while searching, only the ones whose name matches). */
+  function visibleFolders() {
+    if (state.folderId !== null) return [];
+    const tokens = state.query.toLowerCase().split(/\s+/).filter(Boolean);
+    return byName(state.folders).filter((folder) => tokens.every((token) => folder.name.toLowerCase().includes(token)));
+  }
+
   function visibleBooks() {
     const tokens = state.query.toLowerCase().split(/\s+/).filter(Boolean);
-    const matches = allBooks().filter((book) => {
+    const matches = booksHere().filter((book) => {
       const title = book.title.toLowerCase();
       return tokens.every((token) => title.includes(token));
     });
@@ -609,16 +793,29 @@ export function mountLibrary(root, { restoreScroll = 0 } = {}) {
     const meta = isStarted(record)
       ? progressText(record)
       : [book.source === 'local' ? (book.origin === 'dropbox' ? 'From Dropbox' : book.origin === 'shared' ? 'From a friend' : 'This device') : null, kind, formatBytes(book.size)].filter(Boolean).join(', ');
+    // A search on the main shelf also finds books inside folders, so say where one is.
+    const inFolder = state.folderId === null && state.query ? folderOf(state.folders, book.id) : null;
     const link = h(
       'a',
-      { class: 'book-link', href: bookHref(book) },
+      { class: 'book-link', href: bookHref(book), draggable: 'true', ondragstart: (event) => {
+        event.dataTransfer.setData(BOOK_DRAG, book.id);
+        event.dataTransfer.effectAllowed = 'move';
+      } },
       cover,
       h('div', { class: 'book-title', title: book.title }, book.title),
       meta ? h('div', { class: 'book-meta' }, meta) : null,
+      inFolder ? h('div', { class: 'book-meta', 'data-in-folder': inFolder.id }, `In ${inFolder.name}`) : null,
       showOpened && record ? h('div', { class: 'book-meta' }, `Opened ${formatRelative(record.updatedAt)}`) : null,
     );
     const item = h('div', { class: 'book' }, link);
     const local = book.source === 'local';
+    item.append(
+      h(
+        'button',
+        { class: 'book-move', type: 'button', 'aria-label': `Move ${book.title} to a folder`, title: 'Move to a folder', 'aria-haspopup': 'dialog', onclick: () => openMove(book) },
+        icon('folder', 'size-4'),
+      ),
+    );
     // Only books stored in this browser can be shared: a Google Drive book is not here to send.
     if (local) {
       item.append(
@@ -642,6 +839,45 @@ export function mountLibrary(root, { restoreScroll = 0 } = {}) {
       ),
     );
     return item;
+  }
+
+  function folderItem(folder) {
+    const count = booksIn(folder.id).length;
+    const item = h(
+      'div',
+      { class: 'folder-item', 'data-folder': folder.id },
+      h(
+        'a',
+        { class: 'folder-link', href: `#/folder/${folder.id}`, 'aria-label': `Open the folder ${folder.name}, ${plural(count, 'book')}` },
+        h('div', { class: 'folder-face', 'aria-hidden': 'true' }, icon('folder', 'size-12')),
+        h('div', { class: 'book-title', title: folder.name }, folder.name),
+        h('div', { class: 'book-meta' }, plural(count, 'book')),
+      ),
+    );
+    dropTarget(item, folder.id);
+    return item;
+  }
+
+  /** The top of a folder's page: a way back, the name, and Rename / Delete. */
+  function folderHeading(folder, count) {
+    const back = h('a', { class: 'folder-back', href: '#/', 'data-action': 'back-to-library' }, icon('arrowLeft', 'size-4'), 'Library');
+    dropTarget(back, null);
+    return h(
+      'div',
+      { class: 'mb-5' },
+      back,
+      h(
+        'div',
+        { class: 'mt-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2' },
+        h('h2', { class: 'font-display text-2xl font-semibold tracking-tight', 'data-folder-title': folder.id }, folder.name, h('span', { class: 'ml-3 font-sans text-sm font-normal text-muted' }, count)),
+        h(
+          'div',
+          { class: 'flex flex-wrap gap-2' },
+          h('button', { class: 'btn btn-quiet', type: 'button', 'data-action': 'rename-folder', onclick: () => renameFolderFlow(folder) }, icon('pencil', 'size-4'), 'Rename'),
+          h('button', { class: 'btn btn-quiet', type: 'button', 'data-action': 'delete-folder', onclick: () => deleteFolderFlow(folder) }, icon('trash', 'size-4'), 'Delete folder'),
+        ),
+      ),
+    );
   }
 
   function heading(text, extra) {
@@ -720,7 +956,7 @@ export function mountLibrary(root, { restoreScroll = 0 } = {}) {
     if (destroyed || !state.ready) return;
     loader.reset();
 
-    const hasAnything = allBooks().length > 0 || state.progress.size > 0;
+    const hasAnything = allBooks().length > 0 || state.progress.size > 0 || state.folders.folders.length > 0;
     if (!hasAnything) {
       contentSlot.replaceChildren(hero());
       return;
@@ -728,6 +964,24 @@ export function mountLibrary(root, { restoreScroll = 0 } = {}) {
 
     const sections = [];
     const searching = state.query.length > 0;
+    const books = visibleBooks();
+    const clearSearch = h('button', { class: 'btn btn-quiet mt-6', type: 'button', onclick: () => { searchInput.value = ''; state.query = ''; renderContent(); } }, 'Clear search');
+
+    // Inside a folder: just that folder's books.
+    const folder = state.folderId === null ? null : findFolder(state.folders, state.folderId);
+    if (state.folderId !== null && !folder) {
+      location.replace('#/');
+      return;
+    }
+    if (folder) {
+      let body;
+      if (!books.length && searching) body = emptyMessage(`No books in this folder match "${state.query}"`, 'Check the spelling, or search for a different word from the title.', clearSearch);
+      else if (!books.length) body = emptyMessage('This folder is empty', 'Use the folder button on a book to move it here, or use Add books while this folder is open.');
+      else body = h('div', { class: 'shelf' }, books.map((book) => bookItem(book)));
+      sections.push(h('section', { 'aria-label': `Folder ${folder.name}` }, folderHeading(folder, plural(books.length, 'book')), body));
+      contentSlot.replaceChildren(...sections);
+      return;
+    }
 
     if (!searching) {
       const resuming = [...state.progress.values()]
@@ -750,19 +1004,20 @@ export function mountLibrary(root, { restoreScroll = 0 } = {}) {
       }
     }
 
-    const books = visibleBooks();
-    const count = books.length === 1 ? '1 book' : `${books.length} books`;
+    const folders = visibleFolders();
+    const count = [folders.length ? plural(folders.length, 'folder') : null, plural(books.length, 'book')].filter(Boolean).join(', ');
+    const newFolderButton = h('button', { class: 'btn btn-quiet', type: 'button', 'data-action': 'new-folder', onclick: () => newFolderFlow() }, icon('folderPlus', 'size-4'), 'New folder');
 
     let body;
-    if (!books.length && searching) {
-      body = emptyMessage(`No books match "${state.query}"`, 'Check the spelling, or search for a different word from the title.', h('button', { class: 'btn btn-quiet mt-6', type: 'button', onclick: () => { searchInput.value = ''; state.query = ''; renderContent(); } }, 'Clear search'));
-    } else if (!books.length) {
+    if (!books.length && !folders.length && searching) {
+      body = emptyMessage(`No books match "${state.query}"`, 'Check the spelling, or search for a different word from the title.', clearSearch);
+    } else if (!books.length && !folders.length) {
       body = emptyMessage('Your shelf is empty', 'Use Add books to bring in PDFs and ebooks.');
     } else {
-      body = h('div', { class: 'shelf' }, books.map((book) => bookItem(book)));
+      body = h('div', { class: 'shelf' }, [...folders.map(folderItem), ...books.map((book) => bookItem(book))]);
     }
 
-    sections.push(h('section', { 'aria-label': 'Library' }, heading('Library', { count }), body));
+    sections.push(h('section', { 'aria-label': 'Library' }, heading('Library', { count, actions: newFolderButton }), body));
     sections.push(h('section', { class: 'mt-16 min-h-24 max-w-xl', 'aria-label': 'Storage' }, meter.el));
     sections.push(h('section', { class: 'mt-6 max-w-xl', 'aria-label': 'Supported file types' }, createFileTypes()));
     contentSlot.replaceChildren(...sections);

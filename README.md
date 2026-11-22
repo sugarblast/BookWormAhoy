@@ -14,6 +14,17 @@ server, no database, no analytics and no cookies of its own.
   never the rest of your Drive. These books are not copied into the browser.
 - **Dropbox**: Dropbox's own file chooser; each chosen book is downloaded into this
   browser (Dropbox's links expire after a few hours, so there is nothing to refer back to).
+- **Folders**: **New folder** on the shelf makes a folder (names are tidied, up to 60 characters, no two
+  alike). The folder button on a book (or dragging the book onto a folder, on a computer) moves it in; the
+  window also offers "New folder…" and "Main shelf". A folder opens as its own page (`#/folder/<id>`, so the
+  browser's Back button works) with **Rename** and **Delete folder**; deleting a folder never deletes books,
+  they go back to the main shelf. Books added while a folder is open go into it. Searching the main shelf
+  looks inside folders too and says where a book is. One level only (no folders inside folders), folders are
+  listed A to Z, and a book is in at most one folder. They are kept in the browser, like everything else.
+- **Removing books and other questions**: removing a book, deleting a folder, revoking Google access and
+  closing a live share window ask in Bookworm's own window (with the book's title, what happens to the
+  original and any memos that go with it), never the browser's own "OK / Cancel" box. The safe button has
+  the focus, and Escape or a click outside means no.
 - **Shelf**: responsive grid, covers made from page 1, search, sort, "Continue reading". Under the storage bar a **Files you can add** list shows every supported file type with its extensions (built from `src/lib/formats.js`, so it always matches what the app accepts).
 - **Reader**: single page, facing pages, or continuous scroll; page-turn
   animation; fit page / fit width / zoom; light, sepia and dark themes; a ribbon
@@ -260,6 +271,7 @@ src/
                             html.js cleans chapters; index.js is the entry point)
     covers.js               cover queue + IndexedDB cache
     memos.js                memo storage (IndexedDB store `memos`, one record per memo)
+    folders.js              folders: one record in the `meta` store; plain functions for names, moving, deleting
     anchor.js               finds a memo's passage in a chapter again: character offsets plus
                             quote and surrounding text; draws and removes the highlights
     books.js  progress.js  settings.js  db.js  dom.js  icons.js
@@ -277,6 +289,8 @@ src/
   lib/shelf.js              saves a book into the browser (shared by Add books and receiving)
   views/addDialog.js        the Add books window (tiles, drop area)
   views/infoDialog.js       the small window shared by Dev info and Donations, and the link card
+  views/dialogs.js          confirmDialog() and promptDialog(): the app's own replacements for confirm() and prompt()
+  views/moveDialog.js       the "Move to a folder" window
   views/devDialog.js        the Dev info window (LinkedIn, GitHub and other projects; edit DEVELOPER at the top)
   views/donateDialog.js     the Donations window (PayPal, Zelle QR, Venmo; edit DONATE at the top)
   views/fileTypes.js        the "Files you can add" list under the storage bar
@@ -362,6 +376,7 @@ own estimate for this site). What counts:
 - Books from **Google Drive** are not copied; only a small cover image is kept.
 - Covers are small and are kept for every book.
 - Memos are small text records; they are removed together with their book.
+- Folders are one small record (names and which book is in which folder); it does not take noticeable space.
 
 Bookworm refuses a file that clearly will not fit and says so; remove books with
 the ✕ on the shelf to make room. Browsers may clear a site's data when the disk
@@ -433,6 +448,14 @@ Tested in headless Chromium with PDF.js, using stand-ins for Google:
   tapping a highlight), and Dropbox's first tap with a script that loads quickly, slowly
   or not at all, with and without a mouse.
 
+- Folders and the removal questions (84 checks, plus a 12-check stress test of the folder rules with 7,000
+  random steps), in headless Chromium: no browser confirm box anywhere; the window's wording for device,
+  Dropbox, shared and Google Drive books, memos, a very long title, Escape, Enter, backdrop click, Tab, leaving
+  the screen; making, tidying, refusing (empty, repeated, hostile) and saving folder names, reload; moving
+  books by button and by dragging; the folder page, Back, search inside a folder and on the main shelf, adding
+  books into an open folder, renaming, deleting (books return, none removed), removing a book from a folder;
+  links to folders that do not exist; damaged saved records; the three buttons on a cover not overlapping at
+  320 px wide; privacy and terms.
 - Sharing a book (144 checks), with two separate Chromium browsers, a real RTCDataChannel between them and a
   stand-in for the PeerJS service: the link, the approval question, Don't send, a second visitor, a visitor who
   leaves, the one-time link, the 25 MB limit on both ends, memos included or not (ebook and PDF), identical bytes,
@@ -443,6 +466,11 @@ Tested in headless Chromium with PDF.js, using stand-ins for Google:
   garbage, a different version, a path in the name, a RAR called .cbz, hostile or unreadable memos, silence).
 
 Not verified yet (could not be done in the build environment):
+
+- **Folders and the new windows on a real iPhone or Android phone.** They were tested with a mouse, with
+  Chromium's touch emulation in a few places (button sizes, no overlap), and not on real phones. Dragging a
+  book onto a folder is a computer feature (phones use the folder button), and it was tested only with
+  Chromium's drag and drop.
 
 - **Sharing against the real PeerJS service, the real internet and iPhone Safari.** The tests used a
   stand-in with the same calls, written from PeerJS's source (fetched from GitHub; the npm package could not

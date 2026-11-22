@@ -12,6 +12,7 @@ import { titleFromName } from '../lib/books.js';
 import { MAX_SHARE_BYTES } from '../share/config.js';
 import { packMemos } from '../share/memoPack.js';
 import { createSender } from '../share/sender.js';
+import { confirmDialog } from './dialogs.js';
 
 const LIVE = ['starting', 'waiting', 'asking', 'sending'];
 const BADGES = {
@@ -62,8 +63,22 @@ export async function openShareDialog({ book }) {
 
   const live = () => Boolean(sender) && LIVE.includes(sender.state.phase);
 
-  function requestClose() {
-    if (live() && !window.confirm(sender.state.phase === 'sending' ? 'Stop sending? Your friend will not get the whole book.' : 'Stop sharing? The link will stop working.')) return;
+  let asking = false;
+  async function requestClose() {
+    if (live()) {
+      if (asking) return;
+      asking = true;
+      const sending = sender.state.phase === 'sending';
+      const stop = await confirmDialog({
+        title: sending ? 'Stop sending?' : 'Stop sharing?',
+        lines: [sending ? 'Your friend will not get the whole book.' : 'The link will stop working.'],
+        confirmLabel: sending ? 'Stop sending' : 'Stop sharing',
+        cancelLabel: sending ? 'Keep sending' : 'Keep sharing',
+        danger: true,
+      });
+      asking = false;
+      if (!stop || !dialog.open) return;
+    }
     dialog.close();
   }
 

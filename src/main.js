@@ -26,8 +26,8 @@ let view = null;
 let routeToken = 0;
 let libraryScroll = 0;
 
-// Hash routing (#/, #/read/<drive|local>/<id> and #/receive/<id>) so any static host works without
-// rewriting unknown paths to index.html.
+// Hash routing (#/, #/folder/<id>, #/read/<drive|local>/<id> and #/receive/<id>) so any static host works
+// without rewriting unknown paths to index.html.
 async function route() {
   const token = ++routeToken;
   if (view === 'library') libraryScroll = window.scrollY;
@@ -63,6 +63,22 @@ async function route() {
         ),
       );
     }
+    return;
+  }
+
+  // A folder on the shelf: the library itself, showing only that folder's books. An id that matches no folder
+  // sends the person back to the main shelf (the library checks once the folders are loaded).
+  const folder = location.hash.match(/^#\/folder\/([^/?#]*)/);
+  if (folder) {
+    let folderId = '';
+    try {
+      folderId = decodeURIComponent(folder[1]);
+    } catch {
+      /* a malformed link: treated as a folder that does not exist */
+    }
+    view = 'library';
+    document.title = 'Bookworm';
+    unmount = mountLibrary(app, { restoreScroll: libraryScroll, folderId });
     return;
   }
 
