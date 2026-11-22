@@ -121,6 +121,14 @@ body {
 .btn-primary:hover {
   filter: brightness(1.08);
 }
+/* The button that does the destructive thing in a confirmation window (removing a book, deleting a folder) */
+.btn-danger {
+  background: #a02f2f;
+  color: #fff;
+}
+.btn-danger:hover {
+  filter: brightness(1.1);
+}
 /* Icon-only on phones, icon + label from the sm breakpoint up (the top-bar Add books button). */
 .btn-compact {
   width: 2.5rem;
@@ -583,11 +591,11 @@ a:focus-visible {
   }
 }
 
-/* Share button: next to the remove button, same look */
+/* Share button: after the remove and move buttons, same look */
 .book-share {
   position: absolute;
   top: 0.4rem;
-  left: 3.1rem;
+  left: 5.3rem;
   z-index: 2;
   display: grid;
   place-items: center;
@@ -1552,4 +1560,151 @@ a:focus-visible {
     box-shadow: 0 0 0 3px var(--accent);
   }
 }
+}
+
+/* Folders ------------------------------------------------------------ */
+
+/* Move button: right after the remove button, same look */
+.book-move {
+  position: absolute;
+  top: 0.4rem;
+  left: 3.1rem;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.6);
+  color: #fff;
+  opacity: 0;
+  cursor: pointer;
+}
+.book:hover .book-move,
+.book-move:focus-visible {
+  opacity: 1;
+}
+.book-move:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+@media (hover: none) {
+  .book-move {
+    opacity: 1;
+  }
+}
+
+/* A folder on the shelf: same size as a book cover, drawn as a folder with a tab */
+.folder-item {
+  position: relative;
+  border-radius: 6px;
+}
+.folder-link {
+  display: block;
+  border-radius: 6px;
+}
+.folder-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 6px;
+}
+.folder-face {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 2 / 3;
+  border: 1px solid color-mix(in oklab, var(--accent) 35%, var(--line));
+  border-radius: 4px 8px 8px 8px;
+  background: color-mix(in oklab, var(--accent) 12%, var(--surface));
+  color: var(--accent);
+  box-shadow: 0 1px 1.5px rgb(0 0 0 / 0.18), 0 12px 20px -12px rgb(0 0 0 / 0.4);
+  transition: transform 0.15s;
+}
+.folder-face::before {
+  content: "";
+  position: absolute;
+  top: -0.55rem;
+  left: -1px;
+  width: 42%;
+  height: 0.7rem;
+  border: 1px solid color-mix(in oklab, var(--accent) 35%, var(--line));
+  border-bottom: 0;
+  border-radius: 6px 6px 0 0;
+  background: color-mix(in oklab, var(--accent) 12%, var(--surface));
+}
+.folder-link:hover .book-title {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+.folder-link:hover .folder-face {
+  transform: translateY(-2px);
+}
+/* a book is being dragged over this folder (or over the "Library" link inside a folder) */
+.folder-item[data-drop] .folder-face,
+.folder-back[data-drop] {
+  outline: 2px dashed var(--accent);
+  outline-offset: 3px;
+}
+.folder-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2rem;
+  padding: 0 0.5rem 0 0.25rem;
+  margin-left: -0.25rem;
+  border-radius: 0.5rem;
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+.folder-back:hover {
+  color: var(--ink);
+  background: color-mix(in oklab, var(--ink) 6%, transparent);
+}
+
+/* Confirmation, naming and "move to a folder" windows */
+.confirm-subject {
+  margin: 0.5rem 0 0.25rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--bg);
+  font-family: var(--font-display);
+  font-weight: 550;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.confirm-line {
+  margin-top: 0.5rem;
+  color: var(--muted);
+}
+.move-list {
+  display: grid;
+  gap: 0.25rem;
+  margin-top: 0.75rem;
+  max-height: min(24rem, 55dvh);
+  overflow: auto;
+}
+.move-option {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 2.75rem;
+  padding: 0 0.75rem;
+  border-radius: 0.5rem;
+  text-align: left;
+  cursor: pointer;
+}
+.move-option:hover {
+  background: color-mix(in oklab, var(--ink) 6%, transparent);
+}
+.move-option[aria-current="true"] {
+  background: color-mix(in oklab, var(--accent) 12%, transparent);
+}
+.move-option:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
