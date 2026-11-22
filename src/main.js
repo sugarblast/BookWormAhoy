@@ -26,7 +26,7 @@ let view = null;
 let routeToken = 0;
 let libraryScroll = 0;
 
-// Hash routing (#/ and #/read/<drive|local>/<id>) so any static host works without
+// Hash routing (#/, #/read/<drive|local>/<id> and #/receive/<id>) so any static host works without
 // rewriting unknown paths to index.html.
 async function route() {
   const token = ++routeToken;
@@ -35,6 +35,36 @@ async function route() {
   unmount = null;
   app.replaceChildren();
   document.getElementById('toasts')?.replaceChildren(); // messages belong to the screen they came from
+
+  // A link a friend sent: #/receive/<id>. Nothing is contacted until the person taps Receive.
+  const receive = location.hash.match(/^#\/receive\/([^/?#]*)/);
+  if (receive) {
+    view = 'receive';
+    document.title = 'Bookworm';
+    try {
+      const { mountReceive } = await import('./views/receive.js');
+      if (token !== routeToken) return;
+      let peerId = '';
+      try {
+        peerId = decodeURIComponent(receive[1]);
+      } catch {
+        /* a malformed link: the screen says it does not look right */
+      }
+      unmount = mountReceive(app, { peerId });
+    } catch (error) {
+      if (token !== routeToken) return;
+      app.replaceChildren(
+        h(
+          'div',
+          { class: 'mx-auto max-w-md p-8 text-center' },
+          h('p', { class: 'font-display text-xl' }, 'This page failed to load.'),
+          h('p', { class: 'mt-2 text-muted' }, error?.message ?? 'Check your connection and reload the page.'),
+          h('a', { class: 'btn btn-primary mt-6', href: '#/' }, 'Back to library'),
+        ),
+      );
+    }
+    return;
+  }
 
   const match = location.hash.match(/^#\/read\/(drive|local)\/([^/?#]+)/);
   if (!match) {

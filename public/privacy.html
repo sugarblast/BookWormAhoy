@@ -113,12 +113,12 @@
       <div>
       <p class="eyebrow">Bookworm · Ship's Log</p>
       <h1>Privacy Policy</h1>
-      <p class="meta">Last updated: November 19, 2026</p>
+      <p class="meta">Last updated: November 21, 2026</p>
       </div>
     </header>
 
     <div class="summary" role="note">
-      <p><strong>The short version, matey:</strong> Bookworm has no server and no database. Your books, your reading progress, your memos and your settings stay in your own browser. We don't collect, track, sell or store your personal data, and we don't run analytics.</p>
+      <p><strong>The short version, matey:</strong> Bookworm has no server and no database. Your books, your reading progress, your memos and your settings stay in your own browser. We don't collect, track, sell or store your personal data, and we don't run analytics. If you choose to share a book with a friend, it goes straight from your browser to theirs (see Sharing a Book with a Friend).</p>
     </div>
 
     <main>
@@ -180,11 +180,24 @@
       <h3>Donations</h3>
       <p>The Donations window on the shelf has links to PayPal and Venmo and a Zelle QR code. The QR code is a picture served from this site, and the two links are ordinary links that open in a new tab: nothing is loaded from PayPal, Venmo or Zelle unless you click a link. If you choose to donate, the payment happens on their sites or in your bank's app under their own policies, and Bookworm never sees or stores any payment details. Donating is optional and does not change what the app does or collects.</p>
 
+      <h2 id="sharing">Sharing a Book with a Friend</h2>
+      <p>Bookworm can send one book from your shelf to a friend's device. It is optional, and it does nothing until you tap <em>Share</em> on a book, or until someone who was sent a link taps <em>Receive</em>. Opening a share link on its own contacts no one.</p>
+      <ul>
+        <li><strong>The book goes straight from browser to browser.</strong> It travels over an encrypted direct connection (WebRTC) between your device and your friend's. It is not uploaded to a server we operate, to the connection service below, or to any relay. Bookworm sets up no relay, so if the two devices cannot reach each other directly the transfer does not start, and the app says so.</li>
+        <li><strong>The PeerJS service introduces the two browsers.</strong> To find each other, both browsers contact the free public PeerJS connection service (<code>0.peerjs.com</code>): yours when you make a link, your friend's when they tap Receive. It sees a random temporary ID for each browser and the small setup messages passed between them, and, like any server you connect to, the internet address and browser details of each. It is run by the <a href="https://peerjs.com">PeerJS project</a>, not by Bookworm, and Bookworm has no control over what it keeps. The PeerJS code itself is part of Bookworm and is loaded from this site, only when you use sharing.</li>
+        <li><strong>Google's STUN server.</strong> To work out how each browser looks from the internet, both contact Google's public STUN server (<code>stun.l.google.com</code>), which sees each browser's internet address. No Google account or sign-in is involved. See the <a href="https://policies.google.com/privacy">Google Privacy Policy</a>.</li>
+        <li><strong>You and your friend see each other's internet address.</strong> A direct connection means the two devices exchange network addresses. Only share with people you are comfortable with.</li>
+        <li><strong>You choose what is sent, every time.</strong> One book per link. The memos you wrote in that book go along only if you tick <em>Include my memos</em>. A link works once, and nothing is sent until you approve the request from the person who opened it. Closing the Share window ends the link at once.</li>
+        <li><strong>On the receiving side</strong> the book is checked like any file you add (its format, and whether there is room), then saved in this browser's storage with your other books, along with any memos your friend included, which are marked as coming from a friend. Books of up to 25 MB can be shared. A book protected by DRM is never unlocked, whether it came from a friend or from your own device.</li>
+        <li><strong>We keep no record.</strong> We cannot see who shares what, with whom, or when, because none of it passes through anything we run.</li>
+      </ul>
+
       <h2 id="cookies">Cookies and Similar Technologies</h2>
       <p><strong>Bookworm itself does not set or read any cookies.</strong> It does not use cookies to sign you in, to track you, to measure traffic or to show ads. To remember your books, reading progress, memos and settings it uses your browser's local storage (IndexedDB and <code>localStorage</code>), listed in the next section. That storage is needed for the features you ask for, stays on your device, and is never sent to us.</p>
       <p>Because Bookworm sets no tracking or advertising cookies, it does not show a cookie banner or ask you to accept cookies. There is nothing to accept or decline.</p>
       <p>Third parties are the exception, and only if you use them:</p>
       <ul>
+        <li><strong>PeerJS and Google's STUN server.</strong> If you share or receive a book, these services see your connection under their own policies (see Sharing a Book with a Friend above). Bookworm does not control or receive anything they keep.</li>
         <li><strong>Google and Dropbox.</strong> If you connect Google Drive or open the Dropbox Chooser, the scripts and windows they provide may set their own cookies or similar identifiers, under their own policies (see Third-party services above). Bookworm does not control or receive them.</li>
         <li><strong>Cloudflare.</strong> Depending on how its security features are configured, Cloudflare may use strictly necessary technical cookies or similar data to deliver the site and protect it from abuse. Bookworm does not use them for anything else.</li>
       </ul>
@@ -198,7 +211,7 @@
             <tr><th scope="col">Where</th><th scope="col">What it holds</th></tr>
           </thead>
           <tbody>
-            <tr><td>IndexedDB</td><td>Books you add from this device or Dropbox, generated cover thumbnails, your last-read place for each book, the memos you write while reading (the highlighted passage, your note, and where it is in the book), and the list of Drive files you picked (ID, name, size, date).</td></tr>
+            <tr><td>IndexedDB</td><td>Books you add from this device or Dropbox, or receive from a friend, generated cover thumbnails, your last-read place for each book, the memos you write while reading or that a friend sent with a book (the highlighted passage, the note, and where it is in the book), and the list of Drive files you picked (ID, name, size, date).</td></tr>
             <tr><td>localStorage</td><td>Display settings (theme, page layout, zoom, sort order, sidebar), plus the short-lived Google Drive access token and a "connected" flag if you signed in.</td></tr>
           </tbody>
         </table>
@@ -208,6 +221,7 @@
       <h3>Your choices and deleting your data</h3>
       <ul>
         <li>Delete a memo from the memo list or from the memo window, or remove a book from the shelf in the app to delete its saved copy, cover, reading progress and memos.</li>
+        <li>Close the Share window to end a share link at once. A book you already sent stays on your friend's device, and a book you received stays on yours until you remove it.</li>
         <li>Use <em>Disconnect and revoke access</em> in the account menu to remove the Google token and cancel Bookworm's access.</li>
         <li>Clear this site's data in your browser settings to erase everything Bookworm has stored. Private or incognito windows discard it when they close.</li>
       </ul>
