@@ -9,8 +9,8 @@ import { getAccount } from '../lib/drive.js';
 import { pickBooks, preloadPicker } from '../lib/picker.js';
 import { chooseFromDropbox, downloadFromDropbox, isDropboxReady, preloadDropbox } from '../lib/dropbox.js';
 import { assertRoom } from '../lib/storage.js';
-import { detectFormat, formatLabel, supportedList, whyNotSupported } from '../lib/formats.js';
-import { resolveFormat } from '../lib/ebook/sniff.js';
+import { formatLabel, supportedList, whyNotSupported } from '../lib/formats.js';
+import { saveBook } from '../lib/shelf.js';
 import { openAddDialog } from './addDialog.js';
 import { openDevDialog } from './devDialog.js';
 import { openDonateDialog } from './donateDialog.js';
@@ -469,20 +469,12 @@ export function mountLibrary(root, { restoreScroll = 0 } = {}) {
   async function storeFiles(entries, origin) {
     let added = 0;
     for (const { name, size, blob } of entries) {
-      let format = detectFormat(name, blob.type) ?? 'pdf';
       try {
-        // The name is only a hint: look inside, so a RAR called .cbz is refused now and a ZIP called .cbr is read as a ZIP.
-        format = await resolveFormat(blob, format, name);
-      } catch (error) {
-        toast(`${name}: ${error.message}`, { kind: 'error', timeout: 9000 });
-        continue;
-      }
-      try {
-        await assertRoom(size, name);
-        await db.put('files', { id: crypto.randomUUID(), name, size, blob, format, addedAt: Date.now(), origin });
+        await saveBook({ name, size, blob, origin });
         added++;
       } catch (error) {
-        toast(error?.name === 'StorageFullError' ? error.message : `Could not store ${name}. Your browser may be out of space.`, { kind: 'error', timeout: 9000 });
+        if (error?.stage === 'format') toast(`${name}: ${error.message}`, { kind: 'error', timeout: 9000 });
+        else toast(error?.name === 'StorageFullError' ? error.message : `Could not store ${name}. Your browser may be out of space.`, { kind: 'error', timeout: 9000 });
       }
     }
     if (added) {
@@ -549,12 +541,22 @@ export function mountLibrary(root, { restoreScroll = 0 } = {}) {
     if (added) toast(added === 1 ? 'Saved 1 book from Dropbox to this browser.' : `Saved ${added} books from Dropbox to this browser.`);
   }
 
+  /** The sharing window and its code are fetched when someone first presses a Share button. */
+  async function openShare(book) {
+    try {
+      const { openShareDialog } = await import('./shareDialog.js');
+      if (!destroyed) await openShareDialog({ book });
+    } catch {
+      toast('Could not load the sharing window. Check your connection and try again.', { kind: 'error' });
+    }
+  }
+
   /** A sentence for the removal question when the book has memos, since those go with it. */
   const memoWarning = (count) => (count ? ` Its ${count === 1 ? '1 memo' : `${count} memos`} will be deleted too.` : '');
 
   async function removeLocal(book) {
     const memos = await countMemos(book.id);
-    const ok = window.confirm(`Remove "${book.title}" from this browser? ${book.origin === 'dropbox' ? 'The original stays in your Dropbox.' : 'The original file on your device is not touched.'}${memoWarning(memos)}`);
+    const ok = window.confirm(`Remove "${book.title}" from this browser? ${book.origin === 'dropbox' ? 'The original stays in your Dropbox.' : book.origin === 'shared' ? 'Your friend keeps their own copy.' : 'The original file on your device is not touched.'}${memoWarning(memos)}`);
     if (!ok) return;
     await Promise.allSettled([db.delete('files', book.fileId), db.delete('progress', book.id), forgetCover(book.id), deleteMemosOf(book.id)]);
     state.progress.delete(book.id);
@@ -606,7 +608,7 @@ export function mountLibrary(root, { restoreScroll = 0 } = {}) {
     const kind = book.format && book.format !== 'pdf' ? formatLabel(book.format) : null;
     const meta = isStarted(record)
       ? progressText(record)
-      : [book.source === 'local' ? (book.origin === 'dropbox' ? 'From Dropbox' : 'This device') : null, kind, formatBytes(book.size)].filter(Boolean).join(', ');
+      : [book.source === 'local' ? (book.origin === 'dropbox' ? 'From Dropbox' : book.origin === 'shared' ? 'From a friend' : 'This device') : null, kind, formatBytes(book.size)].filter(Boolean).join(', ');
     const link = h(
       'a',
       { class: 'book-link', href: bookHref(book) },
@@ -617,6 +619,16 @@ export function mountLibrary(root, { restoreScroll = 0 } = {}) {
     );
     const item = h('div', { class: 'book' }, link);
     const local = book.source === 'local';
+    // Only books stored in this browser can be shared: a Google Drive book is not here to send.
+    if (local) {
+      item.append(
+        h(
+          'button',
+          { class: 'book-share', type: 'button', 'aria-label': `Share ${book.title} with a friend`, title: 'Share with a friend', 'aria-haspopup': 'dialog', onclick: () => openShare(book) },
+          icon('share', 'size-4'),
+        ),
+      );
+    }
     item.append(
       h(
         'button',

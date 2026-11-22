@@ -39,6 +39,14 @@ server, no database, no analytics and no cookies of its own.
   button is docked in a bar at the bottom of the screen (at the top when the selected text is low
   on the screen) instead of floating next to the words. It stays on screen for a moment if the phone drops the
   selection right after a long press, and tapping a highlight opens its memo.
+- **Sharing a book with a friend**: the round share button on a book stored in this browser (not a Google
+  Drive one) opens the **Share with a friend** window. One book at a time: tick "I own this book or have
+  the right to share it", optionally **Include my memos**, and **Create link**. The friend opens the link,
+  taps **Receive**, and you see "Someone opened your link" with their browser and system; the book is sent
+  only when you tap **Send the book**. It goes straight from your browser to theirs (no server of ours, no
+  relay), up to 25 MB, and lands on their shelf marked "From a friend", with your memos (marked as from a
+  friend) if you included them. A link works once; closing the window or leaving the shelf ends it, and
+  both sides are told to keep the tab open. Details under "Sharing a book" below.
 - **Footer**: links to the Privacy Policy and Terms of Service (new tab), a **Dev info** window (the developer's LinkedIn and GitHub links, and an **Other projects** section) and a **Donations** window (PayPal link, a Zelle QR code and a Venmo link). The links are plain links and the QR code is a local picture (`public/zelle-qr.png`); nothing is contacted until a link is clicked.
 
 ## Formats
@@ -179,7 +187,8 @@ if you ever add analytics, ads, a font CDN or any other third-party script, upda
 a consent prompt first. (This is not legal advice; check the rules that apply to your visitors.)
 
 If you change what the app stores or which hosts it talks to, update `privacy.html` and its
-"Last updated" date. Add your own email to the Contact section of either page if you want one
+"Last updated" date. (Book sharing talks to the PeerJS service and Google's STUN server only after
+someone taps Share or Receive; the policy's "Sharing a Book with a Friend" section says so.) Add your own email to the Contact section of either page if you want one
 listed (a comment shows where). Google's verification review usually expects a way to contact you.
 
 ## Deploy to Cloudflare Pages
@@ -255,6 +264,17 @@ src/
                             quote and surrounding text; draws and removes the highlights
     books.js  progress.js  settings.js  db.js  dom.js  icons.js
   views/library.js          first screen, shelf, search, sort, continue reading, adding books
+  views/shareDialog.js      the Share with a friend window (loaded when a Share button is first pressed)
+  views/receive.js          the screen a share link opens (#/receive/<id>); nothing is contacted until Receive
+  share/                    sending a book to a friend (see "Sharing a book"); loaded only when used
+    config.js               the limits (25 MB, 64 KB slices, 8 MB high-water mark), STUN server, link format
+    peer.js                 the only file that imports PeerJS; ids, error messages, flush-then-close
+    wire.js                 the messages between the two browsers; name and metadata checks
+    sender.js               one book, one link, one approval; slices, back-pressure, progress
+    receiver.js             takes the book in, trusting nothing the sender says; hands it to the shelf
+    memoPack.js             memos as a small JSON file; every field checked on arrival
+    errors.js               ShareError (messages meant for people)
+  lib/shelf.js              saves a book into the browser (shared by Add books and receiving)
   views/addDialog.js        the Add books window (tiles, drop area)
   views/infoDialog.js       the small window shared by Dev info and Donations, and the link card
   views/devDialog.js        the Dev info window (LinkedIn, GitHub and other projects; edit DEVELOPER at the top)
@@ -274,6 +294,41 @@ src/
     pdfMemos.js             memos in PDFs: line rectangles stored as fractions of the page, highlight layer
     thumbnails.js           lazy page thumbnail grid
 ```
+
+## Sharing a book
+
+How it works, for whoever maintains the site (the same points are promised in `privacy.html` and
+`terms.html`, so keep them true):
+
+- **No server of ours, no relay.** The two browsers connect directly (WebRTC data channel, encrypted).
+  The free public PeerJS service (`0.peerjs.com`) only introduces them with a few small setup messages, and
+  Google's STUN server (`stun.l.google.com:19302`) tells each side how it looks from the internet.
+  `config.js` lists only that STUN server on purpose: PeerJS's own default also lists a free relay (TURN)
+  server that would carry the encrypted book through a third party when a direct connection is
+  impossible. Without it some pairs of networks (mobile data, strict Wi-Fi) cannot connect and the app says
+  so. To allow the relay, drop the `config` option in `share/peer.js` and change `privacy.html` (it says
+  "sets up no relay").
+- **Nothing is contacted until someone taps.** Opening a share link, the Share window, or the shelf contacts
+  no one. PeerJS is imported lazily inside `peer.js`, so its code is fetched only on first use. CSP
+  `connect-src` gained `https://0.peerjs.com` and `wss://0.peerjs.com` (WebRTC itself is outside CSP).
+- **Protocol** (`wire.js`): receiver sends `hello`; sender asks its owner; on Send, `metadata`; receiver
+  checks it (name, size, file type, room) and answers `ready` or `reject`; the sender then sends 64 KB
+  chunks (4-byte sequence number + bytes), pausing whenever `dataChannel.bufferedAmount` is above 8 MB until
+  `bufferedamountlow` (a 250 ms poll is the fallback); then optional `memos-begin` + chunks, `complete`; the
+  receiver saves and answers `stored`. Either side can `cancel`. The receiver checks sizes, chunk order and
+  totals and saves nothing unless everything adds up; memos are validated field by field and anything
+  malformed is dropped.
+- **Rules** (client-side friction, not locks; the terms say so): one book per link, 25 MB, rights
+  checkbox, link works once and only after the owner approves, a second visitor is told it is busy, a
+  visitor who leaves unanswered frees the link, closing the window or leaving the shelf ends it. Received
+  books can be shared onward (by design). A link carries only a random id; there are no accounts, so "who"
+  is whoever the owner approves.
+- **Memos**: sent as JSON, saved as the receiver's own memos (new ids) with `fromFriend: true`. They line up
+  because the receiver gets the identical file bytes.
+- **Limits**: the sender's tab must stay open (a phone that backgrounds the tab stalls the transfer; both
+  sides give up after 25 s of silence). Books over 25 MB, Google Drive books and several books at once are
+  not offered.
+- **Dependency**: `peerjs` (`^1.5.4`) in `package.json`. The test harness replaces it with a stand-in.
 
 ## How sign-in and the token work
 
@@ -303,7 +358,7 @@ Browsers give each website a limited amount of room. The bar in the Add books
 window and at the bottom of the shelf shows how much of it is left (the browser's
 own estimate for this site). What counts:
 
-- Books added from **this device** or **Dropbox** are copied into the browser, so they take space.
+- Books added from **this device** or **Dropbox**, or received from a friend, are copied into the browser, so they take space.
 - Books from **Google Drive** are not copied; only a small cover image is kept.
 - Covers are small and are kept for every book.
 - Memos are small text records; they are removed together with their book.
@@ -378,7 +433,22 @@ Tested in headless Chromium with PDF.js, using stand-ins for Google:
   tapping a highlight), and Dropbox's first tap with a script that loads quickly, slowly
   or not at all, with and without a mouse.
 
+- Sharing a book (144 checks), with two separate Chromium browsers, a real RTCDataChannel between them and a
+  stand-in for the PeerJS service: the link, the approval question, Don't send, a second visitor, a visitor who
+  leaves, the one-time link, the 25 MB limit on both ends, memos included or not (ebook and PDF), identical bytes,
+  24 MB over a throttled link (the buffer stayed within 8 MB plus one slice and sending resumed on
+  "buffered amount low"), cancel from either side, closing the window, leaving the shelf, the service down
+  and dropping, a receiver with no room, a phone as the sender, nothing contacted before a tap, only the STUN
+  server configured, and a "sender" that lies (oversize, wrong sizes, out-of-order chunks, early complete,
+  garbage, a different version, a path in the name, a RAR called .cbz, hostile or unreadable memos, silence).
+
 Not verified yet (could not be done in the build environment):
+
+- **Sharing against the real PeerJS service, the real internet and iPhone Safari.** The tests used a
+  stand-in with the same calls, written from PeerJS's source (fetched from GitHub; the npm package could not
+  be installed), and two browsers on one machine. Not yet seen: the real `0.peerjs.com` (and that it still
+  runs for free), real NAT traversal with only a STUN server (some network pairs will fail), WebRTC in iOS Safari
+  (an iPhone that backgrounds the tab stops sending), and that the bundler is happy with `peerjs`.
 
 - **iPhone Safari and Chrome on iOS (and Android browsers).** The phone behaviour was tested
   only in Chromium with emulated touch, because no WebKit was available. In particular untested:
