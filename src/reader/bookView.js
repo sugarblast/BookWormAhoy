@@ -138,6 +138,7 @@ export function createBookView({ host, book, onRelocate, onLink, onTap, onKey, o
       img, svg, video { max-width: 100% !important; object-fit: contain; }
       a[data-bw] { cursor: pointer; }
       mark.bw-memo { background: ${theme.scheme === 'dark' ? 'rgb(245 197 66 / 0.30)' : 'rgb(245 197 66 / 0.50)'} !important; color: inherit !important; border-radius: 0.15em; cursor: pointer; }
+      ::highlight(bw-read) { background-color: ${theme.scheme === 'dark' ? 'rgb(120 190 255 / 0.30)' : 'rgb(40 120 200 / 0.20)'}; color: inherit; }
       mark.bw-memo.bw-flash { animation: bw-flash 1.8s ease-out 1; }
       @keyframes bw-flash { 0%, 45% { background: rgb(245 197 66 / 0.95); box-shadow: 0 0 0 0.2em rgb(245 197 66 / 0.95); } 100% { box-shadow: 0 0 0 0.2em rgb(245 197 66 / 0); } }
       @media (prefers-reduced-motion: reduce) { mark.bw-memo.bw-flash { animation: none; box-shadow: 0 0 0 0.2em ${theme.link}; } }
@@ -442,6 +443,94 @@ export function createBookView({ host, book, onRelocate, onLink, onTap, onKey, o
   }
 
   /* ---------------------------------------------------------------- *
+   * Reading aloud (see bookSpeech.js)
+   * ---------------------------------------------------------------- */
+
+  /**
+   * Where reading aloud should start: the first character that is on the screen now, as an offset into the text of
+   * `map` (from lib/anchor.js collect), or null when that cannot be told. In pages it is the first character on the
+   * current page, in the scroll layout the first one below the top edge.
+   */
+  function firstVisibleOffset(map) {
+    const doc = state.doc;
+    if (!doc || state.loading || !map.nodes.length) return null;
+    const probe = doc.createRange();
+    // Viewport positions: a character on an earlier page is left of 0, one on this page or a later one is not.
+    const onScreen = paged() ? (rect) => rect.left >= -0.5 : (rect) => rect.bottom > 4;
+    const boxes = (node, from, to) => {
+      probe.setStart(node, from);
+      probe.setEnd(node, to);
+      return probe.getClientRects();
+    };
+    const lastBox = (node) => {
+      const rects = boxes(node, 0, node.data.length);
+      return rects.length ? rects[rects.length - 1] : null;
+    };
+    // The first text node (that has a box) whose end is on the screen or after it: nodes come in reading order,
+    // so this is a binary search; nodes without a box (hidden text, spaces between tags) are stepped over.
+    let lo = 0;
+    let hi = map.nodes.length - 1;
+    let found = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      let at = mid;
+      let box = null;
+      while (at <= hi && !(box = lastBox(map.nodes[at]))) at++;
+      if (!box) {
+        hi = mid - 1;
+      } else if (onScreen(box)) {
+        found = at;
+        hi = mid - 1;
+      } else lo = at + 1;
+    }
+    if (found < 0) return null;
+    const node = map.nodes[found];
+    // That node may start on an earlier page: find the first character in it that is on the screen.
+    const first = boxes(node, 0, node.data.length)[0];
+    if (!first || onScreen(first)) return map.starts[found];
+    let a = 0;
+    let z = node.data.length - 1;
+    while (a < z) {
+      const mid = (a + z) >> 1;
+      let at = mid;
+      let box = null;
+      while (at <= z && !(box = boxes(node, at, at + 1)[0])) at++;
+      if (!box || onScreen(box)) z = mid;
+      else a = at + 1;
+    }
+    return map.starts[found] + a;
+  }
+
+  /**
+   * Brings the passage onto the screen: turns to its page (pages) or scrolls it up to the top third (scroll layout).
+   * Returns true when the position changed.
+   */
+  function showRange(range) {
+    const el = scroller();
+    if (!el || state.loading) return false;
+    const box = range.getClientRects()[0] ?? range.getBoundingClientRect();
+    if (!box) return false;
+    if (paged()) {
+      const page = Math.min(state.pageCount - 1, Math.max(0, Math.floor((box.left + el.scrollLeft) / state.geometry.W)));
+      if (page === state.page) return false;
+      setPage(page, page > state.page ? 1 : -1); // reports the new position before it returns
+      return true;
+    }
+    if (box.top >= 0 && box.bottom <= el.clientHeight * 0.8) return false;
+    el.scrollTop += box.top - el.clientHeight * 0.2; // reported on the next scroll event
+    return true;
+  }
+
+  /** Marks the passage that is being read aloud (the browser's CSS highlight; nothing is added to the book's text). */
+  function highlight(range) {
+    const win = state.doc?.defaultView;
+    const registry = win?.CSS?.highlights;
+    if (!registry || typeof win.Highlight !== 'function') return;
+    if (range) registry.set('bw-read', new win.Highlight(range));
+    else registry.delete('bw-read');
+  }
+
+  /* ---------------------------------------------------------------- *
    * Events from inside the frame
    * ---------------------------------------------------------------- */
 
@@ -606,6 +695,13 @@ export function createBookView({ host, book, onRelocate, onLink, onTap, onKey, o
     get loading() {
       return state.loading;
     },
+    /** The chapter's document (for reading aloud). */
+    get doc() {
+      return state.doc;
+    },
+    firstVisibleOffset,
+    showRange,
+    highlight,
     focus() {
       iframe.contentWindow?.focus();
     },

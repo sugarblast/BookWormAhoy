@@ -13,6 +13,8 @@ const DEFAULTS = {
   bookSize: 100, // text size in percent
   bookFamily: 'serif', // 'serif' | 'sans'
   bookSpacing: 'normal', // 'compact' | 'normal' | 'relaxed'
+  speechRate: 1, // read-aloud speed: 0.75 to 2
+  speechVoice: '', // read-aloud voice (the browser's voice id); '' picks the best voice on the device
   touchHint: false, // the one-time "how to turn pages on a touch screen" note has been shown
 };
 

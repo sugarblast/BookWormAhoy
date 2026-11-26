@@ -113,7 +113,7 @@
       <div>
       <p class="eyebrow">Bookworm · Ship's Log</p>
       <h1>Privacy Policy</h1>
-      <p class="meta">Last updated: November 22, 2026</p>
+      <p class="meta">Last updated: November 25, 2026</p>
       </div>
     </header>
 
@@ -192,6 +192,15 @@
         <li><strong>We keep no record.</strong> We cannot see who shares what, with whom, or when, because none of it passes through anything we run.</li>
       </ul>
 
+      <h2 id="reading-aloud">Reading Aloud</h2>
+      <p>Bookworm can read a book out loud, like an audiobook. It is optional, and it does nothing until you tap <em>Read aloud</em> (or press <code>R</code>) while reading.</p>
+      <ul>
+        <li><strong>Your browser or device does the speaking.</strong> Bookworm uses the voices your browser and device already have (the Web Speech API). It does not include a voice of its own, and it never sends the text of your book anywhere itself.</li>
+        <li><strong>Voices on your device are used by default.</strong> They turn text into speech on your device, so nothing leaves it. Some browsers also list "online" voices (for example Chrome's Google voices or Edge's Microsoft "Natural" voices). An online voice sends the text it is about to speak to the company that runs it, under that company's own policy. Bookworm never picks one for you: they are listed separately in the voice menu, with a note, and are used only if you choose one.</li>
+        <li><strong>The screen is kept on while reading.</strong> Phones stop speaking when the screen turns itself off, so while Bookworm is reading it asks your browser to keep the screen awake (the Screen Wake Lock API). This stays on your device and is released when reading stops.</li>
+        <li><strong>Voice and speed are remembered.</strong> The voice you pick and the reading speed are saved in this browser's <code>localStorage</code> with your other settings (see Local Storage). The text that was read is not stored anywhere.</li>
+      </ul>
+
       <h2 id="cookies">Cookies and Similar Technologies</h2>
       <p><strong>Bookworm itself does not set or read any cookies.</strong> It does not use cookies to sign you in, to track you, to measure traffic or to show ads. To remember your books, folders, reading progress, memos and settings it uses your browser's local storage (IndexedDB and <code>localStorage</code>), listed in the next section. That storage is needed for the features you ask for, stays on your device, and is never sent to us.</p>
       <p>Because Bookworm sets no tracking or advertising cookies, it does not show a cookie banner or ask you to accept cookies. There is nothing to accept or decline.</p>
@@ -212,7 +221,7 @@
           </thead>
           <tbody>
             <tr><td>IndexedDB</td><td>Books you add from this device or Dropbox, or receive from a friend, generated cover thumbnails, the names of the folders you make and which book is in which folder, your last-read place for each book, the memos you write while reading or that a friend sent with a book (the highlighted passage, the note, and where it is in the book), and the list of Drive files you picked (ID, name, size, date).</td></tr>
-            <tr><td>localStorage</td><td>Display settings (theme, page layout, zoom, sort order, sidebar), plus the short-lived Google Drive access token and a "connected" flag if you signed in.</td></tr>
+            <tr><td>localStorage</td><td>Display settings (theme, page layout, zoom, sort order, sidebar), the reading voice and speed you chose for Read aloud, plus the short-lived Google Drive access token and a "connected" flag if you signed in.</td></tr>
           </tbody>
         </table>
       </div>
@@ -223,6 +232,7 @@
         <li>Delete a memo from the memo list or from the memo window, or remove a book from the shelf in the app to delete its saved copy, cover, reading progress and memos. Deleting a folder removes only the folder: its books go back to the main shelf.</li>
         <li>Close the Share window to end a share link at once. A book you already sent stays on your friend's device, and a book you received stays on yours until you remove it.</li>
         <li>Use <em>Disconnect and revoke access</em> in the account menu to remove the Google token and cancel Bookworm's access.</li>
+        <li>Tap Stop in the reading player to end Read aloud at once. Choose another voice in the player's voice menu at any time.</li>
         <li>Clear this site's data in your browser settings to erase everything Bookworm has stored. Private or incognito windows discard it when they close.</li>
       </ul>
       <p>We cannot see, recover or delete your data for you. It exists only on your device.</p>

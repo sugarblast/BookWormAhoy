@@ -20,7 +20,9 @@ import { createMemoStore } from '../lib/memos.js';
 import { createOutlineView } from './outline.js';
 import { createThumbnails } from './thumbnails.js';
 import { createBubble, createEditor, createMemoPanel } from './memoUi.js';
-import { createTouchFab } from './touchFab.js';
+import { createTouchFab, fullscreenAvailable } from './touchFab.js';
+import { createReadAloud } from './readAloud.js';
+import { createPdfSpeech } from './pdfSpeech.js';
 import { createTapGuard } from './tapGuard.js';
 import { createPdfMemos } from './pdfMemos.js';
 
@@ -59,6 +61,9 @@ export function mountReader(root, { source, fileId }) {
   let outlineView = null;
   let thumbs = null;
   let pdfMemos = null;
+  let pdfSpeech = null;
+  let readAloud = null;
+  let memoTotal = 0;
   let numPages = 0;
   let zoomMode = settings.get('zoom'); // a preset name, or a numeric string for a session-only zoom
   let hoveringChrome = false;
@@ -124,8 +129,10 @@ export function mountReader(root, { source, fileId }) {
     fullscreenButton.replaceChildren(icon(on ? 'minimize' : 'maximize'));
     fullscreenButton.setAttribute('aria-label', on ? 'Exit full screen' : 'Full screen');
   }
+  fullscreenButton.hidden = !fullscreenAvailable(document.documentElement); // iPhone's Safari has no full screen for a page
 
-  const chromeHover = { onpointerenter: () => (hoveringChrome = true), onpointerleave: () => (hoveringChrome = false) };
+  // Only a mouse hovers: a finger (or the pretend mouse some phones leave behind after a tap) must never keep the controls from fading.
+  const chromeHover = { onpointerenter: (event) => { if (event.pointerType !== 'touch' && !matchMedia('(pointer: coarse)').matches) hoveringChrome = true; }, onpointerleave: () => (hoveringChrome = false) };
   const topbar = h(
     'div',
     { class: 'chrome chrome-top', ...chromeHover },
@@ -209,7 +216,22 @@ export function mountReader(root, { source, fileId }) {
   const memoStore = createMemoStore(bookId);
   const bubble = createBubble(ui);
   const editor = createEditor(ui);
-  const touchFab = createTouchFab(ui, { toggle: () => toggleChrome() });
+  // On a phone the top bar has no room for Memos, Full screen and Read aloud: they are in the menu above the corner button.
+  const touchFab = createTouchFab(ui, {
+    toggle: () => toggleChrome(),
+    onUse: () => keepChrome(),
+    actions: [
+      {
+        id: 'fullscreen',
+        label: () => (document.fullscreenElement ? 'Exit full screen' : 'Full screen'),
+        icon: () => (document.fullscreenElement ? 'minimize' : 'maximize'),
+        visible: () => fullscreenAvailable(ui),
+        run: () => toggleFullscreen(),
+      },
+      { id: 'memos', label: 'Memos', icon: 'memo', badge: () => memoTotal, pressed: () => !drawer.hidden && !memosPanel.hidden, run: () => toggleMemos() },
+      { id: 'read-aloud', label: () => (readAloud?.active ? 'Stop reading' : 'Read aloud'), icon: 'headphones', visible: () => Boolean(readAloud), pressed: () => Boolean(readAloud?.active), run: () => readAloud?.startOrStop() },
+    ],
+  });
   const tapGuard = createTapGuard(ui);
   const memoPanel = createMemoPanel({
     host: memosPanel,
@@ -220,6 +242,8 @@ export function mountReader(root, { source, fileId }) {
   memoStore.onChange((items) => {
     memoPanel.render(items);
     const count = items.length;
+    memoTotal = count;
+    touchFab.refresh();
     for (const badge of [tabMemoCount, memosButton.querySelector('.memo-count')]) {
       badge.textContent = count > 99 ? '99+' : String(count);
       badge.hidden = !count;
@@ -376,6 +400,17 @@ export function mountReader(root, { source, fileId }) {
     pdfMemos = createPdfMemos({ container, viewerEl, getPageDiv: (page) => viewer?.getPageView(page - 1)?.div, store: memoStore, editor, bubble, notify: (message) => toast(message) });
 
     numPages = state.pdf.numPages;
+    pdfSpeech = createPdfSpeech({ getPdf: () => state.pdf, getViewer: () => viewer, getNumPages: () => numPages, onMoved: () => readAloud?.engine.userMoved() });
+    readAloud = createReadAloud({
+      ui,
+      source: pdfSpeech,
+      hover: chromeHover,
+      onUse: keepChrome,
+      notify: (message) => toast(message),
+      onChange: () => touchFab.refresh(),
+    });
+    if (readAloud) topbar.insertBefore(readAloud.button, themeButton);
+    touchFab.refresh();
     scrub.max = String(numPages);
     pageInput.max = String(numPages);
     pageTotal.textContent = `/ ${numPages}`;
@@ -409,6 +444,7 @@ export function mountReader(root, { source, fileId }) {
   function onPageChanging({ pageNumber, previous }) {
     updatePageUi(pageNumber);
     pdfMemos?.refreshSoon(); // PDF.js swaps the page in just after this event
+    pdfSpeech?.pageChanged(pageNumber);
     if (!state.ready) return;
     queueSave();
     if (isPageMode() && state.flipAllowed && previous && previous !== pageNumber) flip(pageNumber > previous ? 1 : -1);
@@ -740,7 +776,10 @@ export function mountReader(root, { source, fileId }) {
     if (document.fullscreenElement) document.exitFullscreen?.();
     else ui.requestFullscreen?.().catch(() => {});
   }
-  const onFullscreenChange = () => renderFullscreenButton();
+  const onFullscreenChange = () => {
+    renderFullscreenButton();
+    touchFab.refresh();
+  };
   document.addEventListener('fullscreenchange', onFullscreenChange);
 
   /* ================================================================ *
@@ -798,6 +837,10 @@ export function mountReader(root, { source, fileId }) {
       case 'M':
         // With text selected this adds a memo to it; otherwise it opens the list of memos.
         return act(() => pdfMemos?.addFromSelection() || toggleMemos());
+      case 'r':
+      case 'R':
+        if (!readAloud) return;
+        return act(() => readAloud.key());
       case 'f':
       case 'F':
         return act(toggleFullscreen);
@@ -843,6 +886,8 @@ export function mountReader(root, { source, fileId }) {
     document.removeEventListener('visibilitychange', onVisibility);
     window.removeEventListener('pagehide', saveNow);
     thumbs?.destroy();
+    readAloud?.destroy();
+    pdfSpeech?.destroy();
     pdfMemos?.destroy();
     editor.destroy();
     touchFab.destroy();
