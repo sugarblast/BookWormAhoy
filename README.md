@@ -50,6 +50,25 @@ server, no database, no analytics and no cookies of its own.
   button is docked in a bar at the bottom of the screen (at the top when the selected text is low
   on the screen) instead of floating next to the words. It stays on screen for a moment if the phone drops the
   selection right after a long press, and tapping a highlight opens its memo.
+- **Read aloud** (audiobook style): the headphones button in the top bar (or `R`) reads the book out loud with the
+  voices the browser and device already have (the Web Speech API: nothing is sent anywhere by Bookworm). It starts at the
+  first sentence on the screen and carries on through the chapters (or PDF pages) until the end of the book. A small player
+  appears with previous / pause / next sentence, speed (0.75 to 2x), a voice list and Stop. In ebooks the sentence being
+  read is highlighted and the page turns by itself; in PDFs the page turns when the voice gets to the next page (PDFs have no
+  sentence highlight). Turning a page or jumping by hand makes it start again from where you went. Voices that run on the
+  device are used by default (the best-sounding one for the book's language: names like Natural, Neural, Premium, Enhanced
+  or Siri rank first); "online" voices (Chrome's Google voices, Edge's Microsoft Natural voices) are listed separately with a
+  note that the text is sent out, and are used only when picked. The voice and speed are remembered in `localStorage`
+  (`speechVoice`, `speechRate`). While reading, the screen is kept awake (Screen Wake Lock), because phones stop speaking when
+  the screen turns off. Comics, scans and pictures-only pages have nothing to read. Code: `lib/speech.js` (sentences, voices),
+  `reader/speechEngine.js` (playing, shared), `reader/bookSpeech.js` and `reader/pdfSpeech.js` (where the text comes from),
+  `reader/speechBar.js` (the player), `reader/readAloud.js` (wiring for both readers).
+- **Phone corner menu**: on a phone the top bar has no room for Memos, Full screen and Read aloud, so with the controls showing the
+  round corner button grows a short stack of labelled buttons (Full screen, Memos with its count, Read aloud / Stop reading).
+  Tablets and wider screens keep them in the top bar. The stack is `touchFab.js` (`actions`), shown by CSS only at
+  `max-width: 639.98px` on touch screens; a press within 450 ms of the controls appearing is ignored (the browser's click after the tap
+  that brought them up). iPhone Safari cannot make one element full screen, so Full screen is left out there. A dot on the corner
+  button shows that reading is going on while the controls are hidden.
 - **Sharing a book with a friend**: the round share button on a book stored in this browser (not a Google
   Drive one) opens the **Share with a friend** window. One book at a time: tick "I own this book or have
   the right to share it", optionally **Include my memos**, and **Create link**. The friend opens the link,
@@ -199,7 +218,9 @@ a consent prompt first. (This is not legal advice; check the rules that apply to
 
 If you change what the app stores or which hosts it talks to, update `privacy.html` and its
 "Last updated" date. (Book sharing talks to the PeerJS service and Google's STUN server only after
-someone taps Share or Receive; the policy's "Sharing a Book with a Friend" section says so.) Add your own email to the Contact section of either page if you want one
+someone taps Share or Receive; the policy's "Sharing a Book with a Friend" section says so. Read aloud uses
+the browser's own speech voices; a voice marked online sends the text it speaks to its provider, which is why those are never picked
+automatically; the policy's "Reading Aloud" section says so.) Add your own email to the Contact section of either page if you want one
 listed (a comment shows where). Google's verification review usually expects a way to contact you.
 
 ## Deploy to Cloudflare Pages
@@ -274,6 +295,7 @@ src/
     folders.js              folders: one record in the `meta` store; plain functions for names, moving, deleting
     anchor.js               finds a memo's passage in a chapter again: character offsets plus
                             quote and surrounding text; draws and removes the highlights
+    speech.js               helpers for read aloud: sentence splitting, voice ranking (no page code)
     books.js  progress.js  settings.js  db.js  dom.js  icons.js
   views/library.js          first screen, shelf, search, sort, continue reading, adding books
   views/shareDialog.js      the Share with a friend window (loaded when a Share button is first pressed)
@@ -302,7 +324,12 @@ src/
     bookView.js             shows one chapter at a time in a sandboxed frame, as pages or scroll
     outline.js              table of contents tree
     memoUi.js               the Add memo button, the memo window and the drawer list (shared)
-    touchFab.js             the round controls button that stays on screen on touch screens
+    touchFab.js             the round controls button that stays on screen on touch screens, and its menu on phones
+    speechEngine.js         read aloud: one utterance per sentence, pause/resume/skip, page-turn handling (no page code in it)
+    bookSpeech.js           read aloud for ebooks: chapter text into sentences, highlight, following chapters
+    pdfSpeech.js            read aloud for PDFs: a page's text into paragraphs and sentences, turning pages
+    speechBar.js            the read-aloud player (buttons, speed, voice list)
+    readAloud.js            connects the engine, the player and a reader (button, key, wake-up of the controls)
     tapGuard.js             swallows the click a browser sends after a tap that was already acted on
     bookMemos.js            memos in ebooks: selection, highlights in each chapter, jumping to one
     pdfMemos.js             memos in PDFs: line rectangles stored as fractions of the page, highlight layer
@@ -388,7 +415,7 @@ you use often). Private or incognito windows have little room and forget everyth
 
 `←` `→` turn pages · `Space` / `Shift+Space` next / previous · `Home` `End` ·
 `+` `-` zoom · `0` reset fit · `t` contents drawer · `m` add a memo to the selected
-text (or open the memo list when nothing is selected) · `f` fullscreen · `Esc` close the
+text (or open the memo list when nothing is selected) · `r` read aloud (start, pause, resume) · `f` fullscreen · `Esc` close the
 memo window or the drawer.
 On touch screens: swipe sideways, or tap the left or right edge, to turn pages; tap the middle to show or
 hide the controls (previous / next buttons show with them).
@@ -465,7 +492,24 @@ Tested in headless Chromium with PDF.js, using stand-ins for Google:
   server configured, and a "sender" that lies (oversize, wrong sizes, out-of-order chunks, early complete,
   garbage, a different version, a path in the name, a RAR called .cbz, hostile or unreadable memos, silence).
 
+- Read aloud and the phone corner menu (143 checks) in headless Chromium with a **pretend speech engine** (it records
+  what it is asked to say and "speaks" each sentence for a set time): sentence splitting (abbreviations like Mr., long
+  sentences cut at commas), voice ranking and the on-device-first rule, start / pause / resume / stop / skip / speed / voice
+  change, highlight and page following in ebooks (paged layout), PDF page following, a page turned by hand while reading
+  (it starts again from there and the page is not dragged back), chapters, a blank chapter, poems and lists, footnote numbers
+  skipped, the end of the book, errors (not allowed, network, a sentence that will not play, another page taking the voice, a
+  sentence that never ends), leaving the reader, a browser with no speech support, the screen lock request, the `R` key, and the
+  phone menu (390 px wide with touch: the stack, its labels, a stray click straight after the controls appear, player and menu not
+  overlapping, Memos and Full screen from the menu, no Full screen item where the browser has none, no Read aloud where there are no
+  voices, 768 and 844 px wide keep the top bar).
+
 Not verified yet (could not be done in the build environment):
+
+- **Read aloud with a real voice, on real phones, and in Safari.** Only the pretend engine above was used: nobody has yet
+  heard it. Not yet known: how the real voices sound and which ones each browser offers, whether a sentence's end is reported on
+  every browser (a 10 second safety timer tries again), iPhone and Android behaviour (speech starts only inside a tap, and
+  stops when the screen locks; the wake lock keeps the screen on while reading but there are no lock-screen controls), and the
+  sentence highlight in Safari before 17.2 (it needs the CSS Custom Highlight API; without it the page still follows the voice).
 
 - **Folders and the new windows on a real iPhone or Android phone.** They were tested with a mouse, with
   Chromium's touch emulation in a few places (button sizes, no overlap), and not on real phones. Dragging a
