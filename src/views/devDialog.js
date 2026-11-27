@@ -10,7 +10,7 @@ import { linkCard, openInfoDialog } from './infoDialog.js';
 const DEVELOPER = {
   name: 'Samman Regmi',
   links: [
-    { id: 'linkedin', label: 'LinkedIn', handle: 'in/samman-regmi', url: 'https://www.linkedin.com/in/samman-regmi/', icon: 'linkedin' },
+    { id: 'linkedin', label: 'LinkedIn', handle: '{hidden}', url: 'https://youtu.be/xvFZjo5PgG0?si=XpRHv2vSDWgpsjiH', icon: 'linkedin' },
     { id: 'github', label: 'GitHub', handle: 'sugarblast', url: 'https://github.com/sugarblast', icon: 'github' },
   ],
   projects: [{ id: 'game-demo', label: 'Game demo', handle: 'sugarblast.github.io/Game-demo', url: 'https://sugarblast.github.io/Game-demo/', icon: 'gamepad' }],
