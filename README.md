@@ -21,6 +21,10 @@ reporting what broke. The story is [further down](#how-it-was-built-with-ai).
   opens it, you see who it is and tap **Send**. The link works once. Memos can go along.
 - **Add from** this device, Dropbox, or by dropping files in. Folders keep the shelf tidy. Google Drive is built but
   shows "Coming soon" until Google approves the app.
+- **Sample books:** one tap adds ten free public-domain classics (Standard Ebooks editions) so a first visit has something
+  to open. Nine go into four genre folders, Frankenstein stays on the shelf. They ship with the site and contact no one else.
+  A small animated notice on the shelf (a hopping book, a pulsing ring) tells visitors they are there; it goes away once
+  they add the books or close it, and it stands still for anyone who asked their device for less motion.
 - **Made for phones:** a round corner button brings the controls back; swipe or tap an edge to turn pages.
 
 ## Privacy, by design
@@ -28,16 +32,17 @@ reporting what broke. The story is [further down](#how-it-was-built-with-ai).
 Books, covers, progress, memos and settings stay in your browser (IndexedDB and `localStorage`). Nothing is uploaded.
 
 - No backend, no cookies of its own, no analytics. Dropbox's and Google's scripts load only when you use them.
-- Sharing and Receive are the only things that contact a service (PeerJS, to introduce two browsers, and Google's STUN
-  server), and only after someone taps. Only STUN is configured on purpose, so no third-party relay ever carries a book.
+- Apart from Dropbox or Google when you choose them, sharing is the only thing that contacts a service (PeerJS, to
+  introduce two browsers, and Google's STUN server), and only after someone taps Share or Receive. Only STUN is
+  configured on purpose, so no third-party relay ever carries a book.
 - Strict Content-Security-Policy. Ebook chapters are shown in a sandboxed frame that cannot run scripts, and book text and
   file names are always inserted as text, never as HTML.
-- If the Google token is ever used, it lives only in `localStorage` and goes only to `googleapis.com`.
+- Once Google Drive is switched on, its sign-in token lives only in `localStorage` and goes only to `googleapis.com`.
 - `public/privacy.html` and `public/terms.html` say all of this; they are updated whenever storage or outside contact changes.
 
 ## How it was built with AI
 
-I started in October 2026 with one request: a book-like PDF reader that needs no backend and opens files from Google
+I started with one request: a book-like PDF reader that needs no backend and opens files from Google
 Drive. I do not write the code. I describe what I want, Claude writes it, and I unzip each delivery over my project
 folder, test it, commit and push; Cloudflare Pages redeploys. The repository is private, so a zip is how the code travels
 between chats.
@@ -77,7 +82,7 @@ picked up from a summary. I typed it at least 7 times in the saved log alone.
   purpose; the cost is that some network pairs cannot connect, and the app says so. The receiver trusts nothing: sizes,
   chunk order and file type are checked and nothing is saved unless it all adds up.
 - **The AI could not run the real tools** (`npm install`, `vite build`) or Safari, so it tested with stand-ins and reported
-  every time what was not verified. Counting on that honesty is part of the method.
+  every time what was not verified. Asking it to say so became part of how I work.
 
 ## Honest limits
 
@@ -109,7 +114,7 @@ src/reader/         the PDF reader, the ebook reader, memos, read aloud, the pho
 src/share/          sending a book to a friend (PeerJS; loaded only when used)
 src/views/          shelf, Add books, Share and Receive windows, dialogs
 build/csp.js        the Content-Security-Policy
-public/             privacy.html, terms.html, logo, Cloudflare _headers
+public/             privacy.html, terms.html, logo, Cloudflare _headers, sample-books/ (the ten EPUBs and SOURCES.md)
 docs/DETAILS.md     the long version: every feature, setup steps, sharing protocol, full test list
 ```
 

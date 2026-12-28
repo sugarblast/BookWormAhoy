@@ -1858,3 +1858,183 @@ a:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
+
+
+/* ------------------------------------------------------------------ *
+ * "Sample books are here" notice (views/sampleNudge.js) and the pulse on
+ * the empty shelf's sample-books button. The movement runs a few times
+ * and then rests; it is switched off for reduced motion at the end.
+ * ------------------------------------------------------------------ */
+.sample-nudge {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1rem;
+  margin-bottom: 2.5rem;
+  padding: 0.875rem 3rem 0.875rem 1rem;
+  border: 1px solid color-mix(in oklab, var(--accent) 45%, var(--line));
+  border-radius: 0.875rem;
+  background: color-mix(in oklab, var(--accent) 8%, var(--surface));
+  animation: sample-in 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.15) both;
+}
+.sample-nudge-art {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.sample-nudge-icon {
+  animation: sample-hop 1.5s ease-in-out 0.6s 4;
+}
+.sample-nudge-ring {
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  opacity: 0;
+  animation: sample-ring 1.8s ease-out 0.5s 4;
+}
+.sample-nudge-spark {
+  position: absolute;
+  width: 0.4rem;
+  height: 0.4rem;
+  border-radius: 50%;
+  background: var(--accent);
+  opacity: 0;
+  animation: sample-twinkle 1.8s ease-in-out 0.7s 4;
+}
+.sample-nudge-spark:nth-of-type(1) {
+  top: -0.3rem;
+  right: -0.15rem;
+}
+.sample-nudge-spark:nth-of-type(2) {
+  bottom: 0.1rem;
+  left: -0.5rem;
+  animation-delay: 1s;
+}
+.sample-nudge-spark:nth-of-type(3) {
+  top: 0.15rem;
+  left: -0.3rem;
+  width: 0.28rem;
+  height: 0.28rem;
+  animation-delay: 1.3s;
+}
+.sample-nudge-body {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+.sample-nudge-title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 600;
+}
+.sample-nudge-new {
+  padding: 0.05rem 0.5rem;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 0.6875rem;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.sample-nudge-text {
+  margin-top: 0.125rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.sample-nudge-add {
+  flex: none;
+}
+.sample-nudge-close {
+  position: absolute;
+  top: 0.25rem;
+  right: 0.25rem;
+}
+.sample-cta {
+  position: relative;
+}
+.sample-cta::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  pointer-events: none;
+  animation: sample-cta-pulse 1.8s ease-out 0.8s 3;
+}
+.sample-cta svg {
+  animation: sample-hop 1.5s ease-in-out 0.8s 3;
+}
+@keyframes sample-in {
+  from {
+    opacity: 0;
+    transform: translateY(-0.75rem) scale(0.97);
+  }
+}
+@keyframes sample-hop {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+  }
+  25% {
+    transform: translateY(-0.28rem) rotate(-6deg);
+  }
+  45% {
+    transform: translateY(0) rotate(4deg);
+  }
+}
+@keyframes sample-ring {
+  0% {
+    opacity: 0.75;
+    transform: scale(1);
+  }
+  80%,
+  100% {
+    opacity: 0;
+    transform: scale(1.7);
+  }
+}
+@keyframes sample-twinkle {
+  0%,
+  100% {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+  40% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  70% {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+@keyframes sample-cta-pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in oklab, var(--accent) 55%, transparent);
+  }
+  80%,
+  100% {
+    box-shadow: 0 0 0 0.9rem transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sample-nudge,
+  .sample-nudge *,
+  .sample-cta::after,
+  .sample-cta svg {
+    animation: none !important;
+  }
+  .sample-nudge-ring,
+  .sample-nudge-spark {
+    display: none;
+  }
+}

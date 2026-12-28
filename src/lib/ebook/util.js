@@ -52,19 +52,51 @@ export function buildOutline(items, resolveTarget) {
   return { tree: walk(items, 0, null), flat };
 }
 
+/**
+ * createImageBitmap cannot decode an SVG, and many EPUBs (every Standard Ebooks one) use an SVG cover that wraps a
+ * picture. An SVG shown through an <img> cannot run scripts or load anything from the network, so it is drawn that way.
+ * Its size comes from the viewBox (these covers have no width or height of their own).
+ */
+async function decodeSvgCover(blob) {
+  const text = await blob.text();
+  const box = /viewBox\s*=\s*["']\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)/i.exec(text);
+  const width = Number(box?.[1]);
+  const height = Number(box?.[2]);
+  if (!(width > 0 && height > 0)) throw new Error('The SVG has no usable size.');
+  const url = URL.createObjectURL(new Blob([text], { type: 'image/svg+xml' }));
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    return { source: image, width, height, close() {} };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function decodeCover(blob) {
+  try {
+    const bitmap = await createImageBitmap(blob);
+    return { source: bitmap, width: bitmap.width, height: bitmap.height, close: () => bitmap.close?.() };
+  } catch (error) {
+    if (!/svg/i.test(blob.type)) throw error;
+    return decodeSvgCover(blob);
+  }
+}
+
 /** Downscales a cover image to a shelf-sized JPEG. Resolves null if the image cannot be decoded. */
 export async function toCoverBlob(blob, width = 480) {
   try {
-    const bitmap = await createImageBitmap(blob);
-    const scale = Math.min(1, width / bitmap.width);
+    const picture = await decodeCover(blob);
+    const scale = Math.min(1, width / picture.width);
     const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    canvas.width = Math.max(1, Math.round(picture.width * scale));
+    canvas.height = Math.max(1, Math.round(picture.height * scale));
     const context = canvas.getContext('2d');
     context.fillStyle = '#ffffff';
     context.fillRect(0, 0, canvas.width, canvas.height);
-    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    bitmap.close?.();
+    context.drawImage(picture.source, 0, 0, canvas.width, canvas.height);
+    picture.close();
     return await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.84));
   } catch {
     return null;

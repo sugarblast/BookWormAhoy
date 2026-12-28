@@ -36,7 +36,8 @@ export function localBook(record) {
   const book = {
     id: `local:${record.id}`,
     source: 'local',
-    origin: record.origin || 'device',
+    origin: record.origin || 'device', // 'device', 'dropbox', 'shared' or 'sample'
+    sample: record.sample || null, // the id of the sample book this is, if it is one (see samples.js)
     fileId: record.id,
     name: record.name,
     title: titleFromName(record.name),

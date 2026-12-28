@@ -1,0 +1,2 @@
+# The sample books are binary files; never rewrite their line endings (the app checks their exact size).
+public/sample-books/*.epub binary
