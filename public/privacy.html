@@ -113,7 +113,7 @@
       <div>
       <p class="eyebrow">Bookworm · Ship's Log</p>
       <h1>Privacy Policy</h1>
-      <p class="meta">Last updated: November 25, 2026</p>
+      <p class="meta">Last updated: December 27, 2026</p>
       </div>
     </header>
 
@@ -192,6 +192,14 @@
         <li><strong>We keep no record.</strong> We cannot see who shares what, with whom, or when, because none of it passes through anything we run.</li>
       </ul>
 
+      <h2 id="sample-books">Sample Books</h2>
+      <p>Bookworm comes with ten free ebooks so you can look around before adding your own. It is optional, and nothing is copied until you tap <em>Try 10 sample books</em> on an empty shelf, or choose <em>Sample books</em> in the Add books window.</p>
+      <ul>
+        <li><strong>They come from this site and no one else.</strong> The books are static files served from the same place as the app (see Hosting above). Adding them contacts no other service, and tells us nothing, because there is no Bookworm server to tell.</li>
+        <li><strong>They are saved in your browser like any other book.</strong> Each is copied into this browser's storage (IndexedDB) and takes about 9 MB in all. Nine of them are sorted into four genre folders that the app makes for you; one stays on the main shelf. You can remove any of them, or the folders, whenever you like. Bookworm keeps a small note on each saved copy saying which sample book it is, so that tapping the button again adds only the ones you do not have.</li>
+        <li><strong>Where they come from.</strong> They are public-domain editions from <a href="https://standardebooks.org">Standard Ebooks</a>; see the Terms for the details.</li>
+      </ul>
+
       <h2 id="reading-aloud">Reading Aloud</h2>
       <p>Bookworm can read a book out loud, like an audiobook. It is optional, and it does nothing until you tap <em>Read aloud</em> (or press <code>R</code>) while reading.</p>
       <ul>
@@ -220,8 +228,8 @@
             <tr><th scope="col">Where</th><th scope="col">What it holds</th></tr>
           </thead>
           <tbody>
-            <tr><td>IndexedDB</td><td>Books you add from this device or Dropbox, or receive from a friend, generated cover thumbnails, the names of the folders you make and which book is in which folder, your last-read place for each book, the memos you write while reading or that a friend sent with a book (the highlighted passage, the note, and where it is in the book), and the list of Drive files you picked (ID, name, size, date).</td></tr>
-            <tr><td>localStorage</td><td>Display settings (theme, page layout, zoom, sort order, sidebar), the reading voice and speed you chose for Read aloud, plus the short-lived Google Drive access token and a "connected" flag if you signed in.</td></tr>
+            <tr><td>IndexedDB</td><td>Books you add from this device or Dropbox, the sample books if you add them, or receive from a friend, generated cover thumbnails, the names of the folders you make and which book is in which folder, your last-read place for each book, the memos you write while reading or that a friend sent with a book (the highlighted passage, the note, and where it is in the book), and the list of Drive files you picked (ID, name, size, date).</td></tr>
+            <tr><td>localStorage</td><td>Display settings (theme, page layout, zoom, sort order, sidebar), the reading voice and speed you chose for Read aloud, whether you closed the notice about the sample books, plus the short-lived Google Drive access token and a "connected" flag if you signed in.</td></tr>
           </tbody>
         </table>
       </div>

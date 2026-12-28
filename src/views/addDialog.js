@@ -18,7 +18,7 @@ import { createStorageMeter } from './storageMeter.js';
  * allow Dropbox's window to open straight from a tap, so a tap that comes before the script has loaded does
  * not close this window: it says Dropbox is getting ready and the next tap opens it.
  */
-export function openAddDialog({ sources, onFiles, onDrive, onDropbox, onDriveIntent, onDropboxIntent, isDropboxReady }) {
+export function openAddDialog({ sources, onFiles, onDrive, onDropbox, onSamples, onDriveIntent, onDropboxIntent, isDropboxReady }) {
   const meter = createStorageMeter();
   const input = h('input', { type: 'file', accept: ACCEPT, multiple: true, class: 'hidden', 'aria-label': 'Choose book files from this device' });
 
@@ -92,6 +92,7 @@ export function openAddDialog({ sources, onFiles, onDrive, onDropbox, onDriveInt
   const tiles = h(
     'div',
     { class: 'tiles' },
+    // (a null here is dropped below: native append() would print it as the word "null")
     tile('This device', 'Files on this computer or phone', 'monitor', () => input.click(), 'device'),
     sources.drive === 'soon'
       ? soonTile('Google Drive', 'drive')
@@ -99,6 +100,8 @@ export function openAddDialog({ sources, onFiles, onDrive, onDropbox, onDriveInt
         ? tile('Google Drive', 'Pick books in Google\'s window', 'drive', () => finish(onDrive), 'drive', onDriveIntent)
         : null,
     sources.dropbox ? tile('Dropbox', 'Pick books, saved to this browser', 'dropbox', dropboxTile, 'dropbox', onDropboxIntent) : null,
+    // Ten free public-domain books that ship with the site: a way to look around before adding your own.
+    onSamples ? tile('Sample books', 'Ten free classics to try', 'bookOpen', () => finish(onSamples), 'samples') : null,
   );
 
   const parts = [

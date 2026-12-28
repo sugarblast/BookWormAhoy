@@ -11,6 +11,9 @@ import { chooseFromDropbox, downloadFromDropbox, isDropboxReady, preloadDropbox 
 import { assertRoom } from '../lib/storage.js';
 import { formatLabel, supportedList, whyNotSupported } from '../lib/formats.js';
 import { saveBook } from '../lib/shelf.js';
+import { addSampleBooks } from '../lib/sampleBooks.js';
+import { SAMPLE_BOOKS, SAMPLE_CREDIT } from '../lib/samples.js';
+import { createSampleNudge } from './sampleNudge.js';
 import { openAddDialog } from './addDialog.js';
 import { openDevDialog } from './devDialog.js';
 import { openDonateDialog } from './donateDialog.js';
@@ -34,6 +37,13 @@ const THEME_ICONS = { light: 'sun', sepia: 'tone', dark: 'moon' };
 // What a book carries while it is dragged onto a folder (see folderItem).
 const BOOK_DRAG = 'application/x-bookworm-book';
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
+// Where a book stored in this browser came from: the label under its cover, and what is true when it is removed.
+const ORIGIN_LABELS = { dropbox: 'From Dropbox', shared: 'From a friend', sample: 'Sample book' };
+const ORIGIN_KEPT = {
+  dropbox: 'The original stays in your Dropbox.',
+  shared: 'Your friend keeps their own copy.',
+  sample: 'You can add it again anytime from Add books.',
+};
 // A message for the next shelf screen (leaving a folder it was deleted from clears the toasts of the old one).
 let carryToast = null;
 const SORTS = [
@@ -490,6 +500,7 @@ export function mountLibrary(root, { restoreScroll = 0, folderId = null } = {}) 
       onFiles: (files) => addLocalFiles(files),
       onDrive: () => openFromDrive(),
       onDropbox: () => openFromDropbox(),
+      onSamples: () => openSamples(),
       // Each source's script is fetched only when someone reaches for that source, so it is
       // ready for the click (popups must open from a click) but untouched otherwise.
       onDriveIntent: () => warmGoogle(),
@@ -554,7 +565,7 @@ export function mountLibrary(root, { restoreScroll = 0, folderId = null } = {}) 
     let added = 0;
     try {
       for (const [index, file] of chosen.entries()) {
-        state.transfer = { name: file.name, index: index + 1, total: chosen.length, fraction: 0 };
+        state.transfer = { label: 'Saving from Dropbox', name: file.name, index: index + 1, total: chosen.length, fraction: 0 };
         renderBanner();
         try {
           if (file.bytes) await assertRoom(file.bytes, file.name);
@@ -577,6 +588,57 @@ export function mountLibrary(root, { restoreScroll = 0, folderId = null } = {}) 
     if (added) toast(added === 1 ? 'Saved 1 book from Dropbox to this browser.' : `Saved ${added} books from Dropbox to this browser.`);
   }
 
+  let sampleRun = null; // the AbortController of a sample-books download in progress
+  /**
+   * "Sample books": copies the bundled public-domain books into this browser, nine of them into genre folders
+   * (see lib/sampleBooks.js). Leaving this screen cancels it; pressing the button again adds only what is missing.
+   */
+  async function openSamples() {
+    if (transferring || destroyed) return;
+    transferring = true;
+    const run = (sampleRun = new AbortController());
+    let result;
+    try {
+      result = await addSampleBooks({
+        have: new Set(state.local.map((book) => book.sample).filter(Boolean)),
+        folders: state.folders,
+        persist: persistFolders,
+        signal: run.signal,
+        onProgress: (step) => {
+          state.transfer = { label: 'Adding sample books', ...step };
+          renderBanner();
+        },
+      });
+    } finally {
+      state.transfer = null;
+      transferring = false;
+      sampleRun = null;
+      renderBanner();
+    }
+    if (destroyed) return;
+    await readLocal();
+    if (destroyed) return;
+    const { added, already, failed, aborted } = result;
+    if (added.length || already) settings.set('sampleNudge', true); // the notice has done its job, even if they remove the books later
+    if (aborted && !added.length) return;
+    const message = failed.length
+      ? `${failed[0]}${failed.length > 1 ? ` (${plural(failed.length, 'sample book')} could not be added.)` : ''}${added.length ? ` Added ${plural(added.length, 'sample book')}.` : ''}`
+      : added.length
+        ? `Added ${plural(added.length, 'sample book')}. ${SAMPLE_CREDIT}`
+        : already === SAMPLE_BOOKS.length
+          ? 'The sample books are already on your shelf.'
+          : '';
+    const kind = failed.length ? 'error' : 'info';
+    // The books were sorted into the main shelf and its folders, so show that screen even if a folder was open.
+    if (added.length && !failed.length && state.folderId !== null) {
+      carryToast = message;
+      location.hash = '#/';
+      return;
+    }
+    render();
+    if (message) toast(message, { kind, timeout: failed.length ? 9000 : 8000 });
+  }
+
   /** The sharing window and its code are fetched when someone first presses a Share button. */
   async function openShare(book) {
     try {
@@ -597,7 +659,7 @@ export function mountLibrary(root, { restoreScroll = 0, folderId = null } = {}) 
       subject: book.title,
       lines: [
         'It will be removed from this browser.',
-        book.origin === 'dropbox' ? 'The original stays in your Dropbox.' : book.origin === 'shared' ? 'Your friend keeps their own copy.' : 'The original file on your device is not touched.',
+        ORIGIN_KEPT[book.origin] ?? 'The original file on your device is not touched.',
         memoWarning(memos),
       ],
       confirmLabel: 'Remove book',
@@ -792,7 +854,7 @@ export function mountLibrary(root, { restoreScroll = 0, folderId = null } = {}) 
     const kind = book.format && book.format !== 'pdf' ? formatLabel(book.format) : null;
     const meta = isStarted(record)
       ? progressText(record)
-      : [book.source === 'local' ? (book.origin === 'dropbox' ? 'From Dropbox' : book.origin === 'shared' ? 'From a friend' : 'This device') : null, kind, formatBytes(book.size)].filter(Boolean).join(', ');
+      : [book.source === 'local' ? (ORIGIN_LABELS[book.origin] ?? 'This device') : null, kind, formatBytes(book.size)].filter(Boolean).join(', ');
     // A search on the main shelf also finds books inside folders, so say where one is.
     const inFolder = state.folderId === null && state.query ? folderOf(state.folders, book.id) : null;
     const link = h(
@@ -900,7 +962,7 @@ export function mountLibrary(root, { restoreScroll = 0, folderId = null } = {}) 
             h(
               'div',
               { class: 'mb-8 rounded-lg border border-line bg-surface px-4 py-3', role: 'status' },
-              h('p', { class: 'truncate text-sm' }, `Saving from Dropbox (${transfer.index} of ${transfer.total}): ${transfer.name}`),
+              h('p', { class: 'truncate text-sm' }, `${transfer.label} (${transfer.index} of ${transfer.total}): ${transfer.name}`),
               h('div', { class: 'meter-track mt-2' }, h('div', { class: 'transfer-fill', style: { width: `${Math.round(transfer.fraction * 100)}%` } })),
             ),
           ]
@@ -935,7 +997,14 @@ export function mountLibrary(root, { restoreScroll = 0, folderId = null } = {}) 
           { class: 'mt-5 max-w-[46ch] text-lg text-muted' },
           `Add ${supportedList()} files from ${sourcesText}. Bookworm gives each one a cover, remembers your place, and opens it in a calm reader with a table of contents. It runs entirely in this browser tab, with no Bookworm server in between.`,
         ),
-        h('div', { class: 'mt-8' }, h('button', { class: 'btn btn-primary', type: 'button', onclick: () => openAdd() }, icon('plus', 'size-4'), 'Add books')),
+        h(
+          'div',
+          { class: 'mt-8 flex flex-wrap items-center gap-3' },
+          h('button', { class: 'btn btn-primary', type: 'button', onclick: () => openAdd() }, icon('plus', 'size-4'), 'Add books'),
+          // For a first visit with nothing at hand: ten free books to look around with.
+          // (.sample-cta: its icon hops and a ring pulses a few times, so the button is noticed)
+          h('button', { class: 'btn btn-quiet sample-cta', type: 'button', 'data-action': 'sample-books', onclick: () => openSamples() }, icon('bookOpen', 'size-4'), `Try ${SAMPLE_BOOKS.length} sample books`),
+        ),
       ),
       // Decorative: the name is already in the header and the heading. Above the text on phones, beside it on wider screens.
       h('img', { class: 'order-first size-28 rounded-[1.6rem] shadow-lg md:order-none md:size-44 md:rounded-[2.4rem]', src: LOGO_URL, width: 176, height: 176, alt: '' }),
@@ -1017,6 +1086,10 @@ export function mountLibrary(root, { restoreScroll = 0, folderId = null } = {}) 
       body = h('div', { class: 'shelf' }, [...folders.map(folderItem), ...books.map((book) => bookItem(book))]);
     }
 
+    // The animated "sample books are here" notice, until it is closed or the books are added.
+    if (!searching && !settings.get('sampleNudge') && !state.local.some((book) => book.sample)) {
+      sections.push(createSampleNudge({ count: SAMPLE_BOOKS.length, onAdd: () => openSamples(), onDismiss: () => settings.set('sampleNudge', true) }));
+    }
     sections.push(h('section', { 'aria-label': 'Library' }, heading('Library', { count, actions: newFolderButton }), body));
     sections.push(h('section', { class: 'mt-16 min-h-24 max-w-xl', 'aria-label': 'Storage' }, meter.el));
     sections.push(h('section', { class: 'mt-6 max-w-xl', 'aria-label': 'Supported file types' }, createFileTypes()));
@@ -1038,6 +1111,7 @@ export function mountLibrary(root, { restoreScroll = 0, folderId = null } = {}) 
 
   return function destroy() {
     destroyed = true;
+    sampleRun?.abort();
     loader.destroy();
     meter.destroy();
     refreshMeter.cancel();

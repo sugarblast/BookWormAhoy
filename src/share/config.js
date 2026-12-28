@@ -1,4 +1,4 @@
-// Settings for sharing a book with a friend (see README, "Sharing a book").
+// Settings for sharing a book with a friend (see docs/DETAILS.md, "Sharing a book").
 //
 // How it works: two browsers talk to each other directly (WebRTC). The free public PeerJS service only
 // introduces them ("signalling": a few small messages) and Google's public STUN server tells each side how it

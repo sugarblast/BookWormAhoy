@@ -77,6 +77,11 @@ export async function saveFolders(data) {
 }
 
 export const findFolder = (data, id) => data.folders.find((folder) => folder.id === id) ?? null;
+/** The folder with this name (ignoring capitals), or null. */
+export const folderNamed = (data, text) => {
+  const name = cleanName(text);
+  return data.folders.find((folder) => sameName(folder.name, name)) ?? null;
+};
 /** The folder a book is in, or null for the main shelf. */
 export const folderOf = (data, bookId) => findFolder(data, data.placed[bookId]);
 /** Folders by name, A to Z. */
